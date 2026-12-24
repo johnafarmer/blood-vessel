@@ -1,0 +1,60 @@
+// The title's sea. The world is large, so these need `blood test --release`.
+namespace title_tests
+
+@inline(never)
+priv fn begun() -> Vec<world.World> {
+    let room = Vec.with_capacity<world.World>(1)
+    room.push(world.World {})
+    title.start(mut room[0])
+    room
+}
+
+priv fn goes_round(mut w: world.World) {
+    // A step before she comes to the end of her water. What lies around her has to be the same on both sides of it.
+    w.ship.pos.x = 20753.9
+    w.ship.pos.z = 1458.2
+    w.sea.drift_x = 184000.0
+    w.sea.drift_z = -185000.0
+    world.step(mut w, world.STEP)
+    let was: [f32; 5] = [0.0; 5]
+    for i in 0..5 { was[i] = sea.height(w, w.ship.pos.x + i.to_f32() * 17.0, w.ship.pos.z - i.to_f32() * 11.0) - w.ship.pos.y }
+    let eye = math.sub(w.eye.pos, w.ship.pos)
+    for _ in 0..3 { world.step(mut w, world.STEP) }
+    assert w.ship.pos.x < 9300.0
+    assert w.ship.pos.z > 22000.0
+    assert w.sea.drift_x < 10000.0
+    assert w.sea.drift_z > -20000.0
+    // Three steps on, the sea around her has moved by no more than it does in three steps.
+    for i in 0..5 { assert (sea.height(w, w.ship.pos.x + i.to_f32() * 17.0, w.ship.pos.z - i.to_f32() * 11.0) - w.ship.pos.y - was[i]).abs() < 0.35 }
+    assert math.away(eye, math.sub(w.eye.pos, w.ship.pos)) < 0.2
+}
+
+test "she is set back to the beginning of her water, and the sea with her" {
+    let room = begun()
+    goes_round(mut room[0])
+    assert room[0].title.on
+}
+
+priv fn rests(mut w: world.World) {
+    let hour = w.clock.hour
+    hands.key(mut w.hands, hands.STARBOARD, true)
+    hands.key(mut w.hands, hands.DOWN, true)
+    hands.click(mut w.hands)
+    for _ in 0..1800 { world.step(mut w, world.STEP) }
+    world.show(mut w, 0.0)
+    assert w.clock.hour == hour
+    assert (w.ship.heading - 0.5).abs() < 0.001
+    assert w.fold.depth == 0.0
+    assert w.harpoon.fired == 0
+    assert w.act.beat == act.NIGHT
+    assert w.view.say == 0.0
+    assert w.view.trail_len == 0.0
+    for f in w.view.prey { assert f.kind == 0.0 }
+    assert w.ship.speed > 8.0
+}
+
+test "in the title no hand reaches her, nothing is hunted or said, and the hour stands still" {
+    let room = begun()
+    rests(mut room[0])
+    assert room[0].title.on
+}

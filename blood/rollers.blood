@@ -1,0 +1,63 @@
+// The long seas that come from far away: a few single waves that stand out one by one over all the others. No two have lengths that
+// fit each other, so the tiles that ride on them are never lifted the same way twice.
+namespace rollers
+
+pub const MANY: u64 = 5
+/// Meters from crest to crest, how far each runs beside the wind, and how much of the height is its own.
+const LONG: [f32; 5] = [121.0, 73.0, 52.0, 39.0, 29.5]
+const ASIDE: [f32; 5] = [0.10, -0.15, 0.19, -0.26, 0.05]
+const SHARE: [f32; 5] = [0.34, 0.46, 0.50, 0.42, 0.27]
+/// Meters of the tallest share at swell 1.
+const HIGH: f32 = 3.5
+/// How far crests are pulled together. web/gl/sea_shape.glsl has the same number.
+pub const PULL: f32 = 1.25
+const GRAVITY: f32 = 9.81
+
+/// Sideways along x, up, and sideways along z.
+@derive(Copy)
+pub struct Move { pub x: f32, pub y: f32, pub z: f32 }
+
+/// A row holds four numbers for each wave: how it runs along x and along z as wavenumbers, its height, and its phase. The page gets it as it is.
+pub fn start(mut r: [f32], seed: u32) {
+    let dice = seed ^ 305419896
+    let wind = std.f32.atan2(swell.ALONG_X, 0.0 - swell.ALONG_Z)
+    for i in 0..MANY {
+        let way = math.way(wind + ASIDE[i], 0.0)
+        let k = std.f32.TAU / LONG[i]
+        r[i * 4] = way.x * k
+        r[i * 4 + 1] = way.z * k
+        r[i * 4 + 3] = math.chance(mut dice) * std.f32.TAU
+    }
+}
+
+pub fn step(mut r: [f32], big: f32, dt: f32) {
+    for i in 0..MANY {
+        r[i * 4 + 2] = HIGH * SHARE[i] * big
+        let phase = r[i * 4 + 3] + std.f32.sqrt(GRAVITY * std.f32.TAU / LONG[i]) * dt
+        r[i * 4 + 3] = if phase > std.f32.TAU { phase - std.f32.TAU } else { phase }
+    }
+}
+
+/// Counts places from somewhere else, so many meters off, without moving a crest.
+pub fn shift(mut r: [f32], x: f32, z: f32) {
+    for i in 0..MANY {
+        let phase = r[i * 4 + 3] + r[i * 4] * x + r[i * 4 + 1] * z
+        r[i * 4 + 3] = phase - std.f32.TAU * std.f32.floor(phase / std.f32.TAU)
+    }
+}
+
+/// How the point that lies at a place when the sea is flat is moved.
+pub fn at(r: [f32], x: f32, z: f32) -> Move {
+    let out = Move { x: 0.0, y: 0.0, z: 0.0 }
+    for i in 0..MANY {
+        let kx = r[i * 4]
+        let kz = r[i * 4 + 1]
+        let high = r[i * 4 + 2]
+        let turn = kx * x + kz * z - r[i * 4 + 3]
+        let side = 0.0 - std.f32.sin(turn) * high * PULL * LONG[i] / std.f32.TAU
+        out.x += kx * side
+        out.y += std.f32.cos(turn) * high
+        out.z += kz * side
+    }
+    out
+}

@@ -1,0 +1,122 @@
+// Places, turns and small helpers that every part uses. Meters, seconds, radians. Y is up, heading 0 looks along -Z and grows to starboard.
+namespace math
+
+@repr(C) @derive(Copy)
+pub struct V { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0 }
+
+/// A turn in space.
+@repr(C) @derive(Copy)
+pub struct Q { pub x: f32 = 0.0, pub y: f32 = 0.0, pub z: f32 = 0.0, pub w: f32 = 1.0 }
+
+pub const UP: V = V { x: 0.0, y: 1.0, z: 0.0 }
+
+pub fn v(x: f32, y: f32, z: f32) -> V { V { x, y, z } }
+
+pub fn add(a: V, b: V) -> V { v(a.x + b.x, a.y + b.y, a.z + b.z) }
+
+pub fn sub(a: V, b: V) -> V { v(a.x - b.x, a.y - b.y, a.z - b.z) }
+
+pub fn mul(a: V, s: f32) -> V { v(a.x * s, a.y * s, a.z * s) }
+
+pub fn dot(a: V, b: V) -> f32 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+pub fn cross(a: V, b: V) -> V { v(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x) }
+
+pub fn long(a: V) -> f32 { std.f32.sqrt(dot(a, a)) }
+
+pub fn away(a: V, b: V) -> f32 { long(sub(a, b)) }
+
+/// The same way, one long. Something without a length points up.
+pub fn unit(a: V) -> V {
+    let l = long(a)
+    if l > 0.000001 { mul(a, 1.0 / l) } else { UP }
+}
+
+pub fn mix(a: V, b: V, t: f32) -> V { v(std.f32.lerp(a.x, b.x, t), std.f32.lerp(a.y, b.y, t), std.f32.lerp(a.z, b.z, t)) }
+
+pub fn row(a: V) -> [f32; 3] { [a.x, a.y, a.z] }
+
+/// Which way a heading and a climb look: heading 0 is -Z, starboard is +X.
+pub fn way(heading: f32, climb: f32) -> V {
+    let flat = std.f32.cos(climb)
+    v(std.f32.sin(heading) * flat, std.f32.sin(climb), 0.0 - std.f32.cos(heading) * flat)
+}
+
+pub fn heading(a: V) -> f32 { std.f32.atan2(a.x, 0.0 - a.z) }
+
+pub fn climb(a: V) -> f32 { std.f32.atan2(a.y, std.f32.hypot(a.x, a.z)) }
+
+/// A turn by an angle around something one long.
+pub fn around(a: V, angle: f32) -> Q {
+    let s = std.f32.sin(angle * 0.5)
+    Q { x: a.x * s, y: a.y * s, z: a.z * s, w: std.f32.cos(angle * 0.5) }
+}
+
+/// First `b`, then `a`.
+pub fn both(a: Q, b: Q) -> Q {
+    Q {
+        x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+        y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+        w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+    }
+}
+
+pub fn back(q: Q) -> Q { Q { x: 0.0 - q.x, y: 0.0 - q.y, z: 0.0 - q.z, w: q.w } }
+
+pub fn turn(q: Q, a: V) -> V {
+    let u = v(q.x, q.y, q.z)
+    let t = mul(cross(u, a), 2.0)
+    add(add(a, mul(t, q.w)), cross(u, t))
+}
+
+/// How something lies: where its bow looks, how far the bow is up and how far it leans to starboard.
+pub fn lie(heading: f32, pitch: f32, heel: f32) -> Q {
+    both(around(UP, 0.0 - heading), both(around(v(1.0, 0.0, 0.0), pitch), around(v(0.0, 0.0, 1.0), 0.0 - heel)))
+}
+
+/// Between two turns, the short way.
+pub fn blend(a: Q, b: Q, t: f32) -> Q {
+    let same = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w
+    let s = if same < 0.0 { 0.0 - t } else { t }
+    let r = 1.0 - t
+    let x = a.x * r + b.x * s
+    let y = a.y * r + b.y * s
+    let z = a.z * r + b.z * s
+    let w = a.w * r + b.w * s
+    let l = 1.0 / std.f32.sqrt(x * x + y * y + z * z + w * w)
+    Q { x: x * l, y: y * l, z: z * l, w: w * l }
+}
+
+pub fn turns(q: Q) -> [f32; 4] { [q.x, q.y, q.z, q.w] }
+
+/// An angle between minus half a turn and half a turn.
+pub fn near(a: f32) -> f32 { a - std.f32.TAU * std.f32.floor(a / std.f32.TAU + 0.5) }
+
+/// How much of the way to go in `dt` when most of it should be done after `time`.
+pub fn ease(time: f32, dt: f32) -> f32 { 1.0 - std.f32.exp(0.0 - dt / time) }
+
+/// Moves toward something by no more than `most`.
+pub fn toward(a: f32, b: f32, most: f32) -> f32 { a + std.f32.clamp(b - a, 0.0 - most, most) }
+
+/// 0 to 1, the next number of a seed.
+pub fn chance(mut seed: u32) -> f32 {
+    seed = seed.wrapping_mul(1664525).wrapping_add(1013904223)
+    ((seed / 256).to_f32() + 0.5) / 16777216.0
+}
+
+/// 1 for yes, for the page.
+pub fn yes(b: bool) -> f32 { if b { 1.0 } else { 0.0 } }
+
+/// Two to the power of -112. Multiplying by it puts a number's exponent where the short form keeps it, and very small numbers fade out by themselves.
+const DOWN: f32 = 0.000000000000000000000000000000000192592994438723585305597794258492732
+
+@inline
+fn short(x: f32) -> u32 {
+    let b = (x * DOWN).to_bits()
+    ((b >> 13) & 32767) | ((b >> 16) & 32768)
+}
+
+/// Two numbers of half the length in one, the first in the low half. Good for anything between -65504 and 65504.
+@inline
+pub fn halves(a: f32, b: f32) -> u32 { short(a) | (short(b) << 16) }

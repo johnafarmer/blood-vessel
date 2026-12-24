@@ -1,0 +1,332 @@
+// The two guns, what they fire, and the lines. The gun on the side the eye looks to fires, and both follow the eye.
+namespace harpoon
+
+const FAST: f32 = 90.0
+const LOAD: f32 = 1.5
+const REACH: f32 = 160.0
+/// Meters a second at which a shot has nothing left.
+const SPENT: f32 = 9.0
+const BEAT: f32 = 0.08
+/// How near a flight has to pass to find each kind of prey, and a boat. The first is the most forgiving.
+const ROOM: [f32; 5] = [0.0, 4.2, 3.6, 7.5, 0.0]
+const ROOM_BOAT: f32 = 5.4
+/// Where the guns turn, on the ship. Port, then starboard.
+pub const GUNS: [math.V; 2] = [math.V { x: -3.9, y: 5.2, z: -3.0 }, math.V { x: 3.9, y: 5.2, z: -3.0 }]
+const FREE: u32 = 0
+const FLYING: u32 = 1
+const STUCK: u32 = 2
+const REELING: u32 = 3
+/// `holds` for the first boat.
+const BOAT: u32 = 21
+
+@repr(C) @derive(Copy)
+pub struct Shot {
+    state: u32 = 0
+    pos: math.V = math.V {}
+    /// The way it points, and where it goes in a second.
+    dir: math.V = math.V {}
+    go: math.V = math.V {}
+    from: u32 = 0
+    /// Seconds in this state.
+    since: f32 = 0.0
+    /// How quickly blood stops it: at once when it came out of the air, hardly when it was fired below.
+    drag: f32 = 0.0
+    tension: f32 = 0.0
+    /// 0 nothing, 1 to 16 that prey, 21 to 25 that boat.
+    holds: u32 = 0
+}
+
+@repr(C)
+pub struct Guns {
+    shots: [Shot; 6] = [Shot {}; 6]
+    yaw: [f32; 2] = [0.0; 2]
+    pitch: [f32; 2] = [0.0; 2]
+    recoil: [f32; 2] = [0.0; 2]
+    loaded: [f32; 2] = [0.0; 2]
+    /// Meters along the eye's way where the guns' lines cross it.
+    focus: f32 = 0.0
+    /// Seconds a click still waits for a gun.
+    asked: f32 = 0.0
+    /// It is worked out in every fourth step what a shot would reach.
+    turn: u32 = 0
+    /// 1 for each boat a shot fired now would reach.
+    pub glint: [f32; 5] = [0.0; 5]
+    /// Counted for the page's sounds.
+    pub fired: u32 = 0
+    pub struck: u32 = 0
+}
+
+pub fn start(mut w: world.World) {
+    w.harpoon.loaded = [1.0, 1.0]
+    w.harpoon.focus = 90.0
+}
+
+/// How much of her way the boats on her lines cost her, 0 to 1.
+pub fn load(w: world.World) -> f32 {
+    let sum: f32 = 0.0
+    for s in w.harpoon.shots { if s.state == STUCK && s.holds >= BOAT { sum += 0.20 } }
+    std.f32.min(sum, 0.55)
+}
+
+/// Where the big one drags the ship by its line, in meters a second.
+pub fn tow(w: world.World) -> math.V {
+    let sum = math.v(0.0, 0.0, 0.0)
+    for s in w.harpoon.shots {
+        if s.state != STUCK || s.holds == 0 || s.holds >= BOAT { continue }
+        let f = w.prey.all[s.holds.to_u64() - 1]
+        if f.kind != 3 || f.dying > 0.0 { continue }
+        let to = math.sub(f.pos, w.ship.pos)
+        let much = std.f32.smoothstep(25.0, 60.0, math.long(to)) * std.f32.smoothstep(0.0, 0.8, s.since) * (1.0 - std.f32.smoothstep(6.0, 7.5, s.since))
+        sum = math.add(sum, math.mul(math.unit(math.v(to.x, 0.0, to.z)), 4.5 * much))
+    }
+    if math.long(sum) > 7.0 { math.mul(math.unit(sum), 7.0) } else { sum }
+}
+
+/// Lets a boat's line go.
+pub fn release(mut w: world.World, boat: u64) {
+    for i in 0..6 { if w.harpoon.shots[i].state == STUCK && w.harpoon.shots[i].holds == BOAT + boat.to_u32() { reel(mut w.harpoon.shots[i]) } }
+}
+
+fn reel(mut s: Shot) {
+    s.state = REELING
+    s.since = 0.0
+    s.holds = 0
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    aim(mut w, dt)
+    // A click that comes a moment too early is not lost.
+    w.harpoon.asked = if w.hands.fire { 0.30 } else { std.f32.max(w.harpoon.asked - dt, 0.0) }
+    if w.harpoon.asked > 0.0 && fire(mut w) { w.harpoon.asked = 0.0 }
+    for i in 0..6 {
+        let state = w.harpoon.shots[i].state
+        if state == FREE { continue }
+        w.harpoon.shots[i].since += dt
+        if state == FLYING { fly(mut w, i, dt) }
+        if state == STUCK { hold(mut w, i, dt) }
+        if state == REELING {
+            let s = w.harpoon.shots[i]
+            let gun = ship.at(w, GUNS[s.from.to_u64()])
+            w.harpoon.shots[i].pos = math.mix(s.pos, gun, math.ease(0.35, dt))
+            w.harpoon.shots[i].tension = std.f32.max(s.tension - dt, 0.0)
+            if s.since > 1.3 { w.harpoon.shots[i].state = FREE }
+        }
+    }
+}
+
+/// What the eye rests on, along the way it looks. The guns stand beside and below the eye, so their lines have to cross its own there.
+fn spot(w: world.World, far: f32) -> math.V {
+    // From outside, the look begins at the ship.
+    let from = std.f32.smoothstep(0.0, 1.0, w.eye.mode) * math.away(w.eye.pos, w.ship.pos)
+    math.add(w.eye.pos, math.mul(eye.ahead(w), from + far))
+}
+
+/// How far what is nearest to the look is, or 90 when it rests on nothing.
+fn rests(w: world.World) -> f32 {
+    let look = eye.ahead(w)
+    let best: f32 = 0.965
+    let far: f32 = 90.0
+    let base = std.f32.smoothstep(0.0, 1.0, w.eye.mode) * math.away(w.eye.pos, w.ship.pos)
+    for i in 0..prey.HUNTED {
+        let f = w.prey.all[i]
+        if f.kind == 0 || f.dying > 0.0 { continue }
+        let to = math.sub(f.pos, w.eye.pos)
+        let near = math.dot(math.unit(to), look)
+        if near > best {
+            best = near
+            far = math.long(to) - base
+        }
+    }
+    if w.act.beat >= act.RESCUE {
+        for b in 0..boats.ALL {
+            if !boats.adrift(w, b) { continue }
+            let to = math.sub(w.boats.all[b].pos, w.eye.pos)
+            let near = math.dot(math.unit(to), look)
+            if near > best {
+                best = near
+                far = math.long(to) - base
+            }
+        }
+    }
+    std.f32.clamp(far, 25.0, 170.0)
+}
+
+/// Both guns turn to where the eye looks, and load. Then it is worked out what a shot would reach.
+fn aim(mut w: world.World, dt: f32) {
+    w.harpoon.focus += (rests(w) - w.harpoon.focus) * math.ease(0.12, dt)
+    let at = spot(w, w.harpoon.focus)
+    for g in 0..2 {
+        let to = math.turn(math.back(w.ship.quat), math.sub(at, ship.at(w, GUNS[g])))
+        let yaw = std.f32.clamp(math.heading(to), -2.4, 2.4)
+        let pitch = std.f32.clamp(math.climb(to), -0.7, 1.1)
+        w.harpoon.yaw[g] += (yaw - w.harpoon.yaw[g]) * math.ease(0.07, dt)
+        w.harpoon.pitch[g] += (pitch - w.harpoon.pitch[g]) * math.ease(0.07, dt)
+        w.harpoon.recoil[g] = std.f32.max(w.harpoon.recoil[g] - dt / 0.5, 0.0)
+        w.harpoon.loaded[g] = std.f32.min(w.harpoon.loaded[g] + dt / LOAD, 1.0)
+    }
+    w.harpoon.turn = (w.harpoon.turn + 1) % 4
+    if w.harpoon.turn != 0 { return }
+    let path = flight(w, at)
+    for i in 0..prey.HUNTED {
+        let f = w.prey.all[i]
+        let on = prey.alive(w, i) && reaches(path, f.pos, math.mul(math.way(f.heading, 0.0), f.speed), room(w, f.kind))
+        w.prey.all[i].glint = math.toward(f.glint, math.yes(on), dt / 0.03)
+    }
+    for b in 0..boats.ALL {
+        let on = w.act.beat >= act.RESCUE && boats.adrift(w, b) && reaches(path, w.boats.all[b].pos, w.boats.all[b].go, ROOM_BOAT)
+        w.harpoon.glint[b] = math.toward(w.harpoon.glint[b], math.yes(on), dt / 0.03)
+    }
+}
+
+/// How near a shot has to come to one now. The longer the hunt was dry, the nearer is near enough.
+fn room(w: world.World, kind: u32) -> f32 { ROOM[kind.to_u64()] * (1.0 + 0.5 * std.f32.smoothstep(200.0, 300.0, w.prey.dry)) }
+
+/// The gun on the side the eye looks to.
+fn side(w: world.World) -> u64 { if math.near(math.heading(eye.ahead(w)) - w.ship.heading) < 0.0 { 0 } else { 1 } }
+
+/// The way a shot fired now would take, a place for every `BEAT` seconds.
+fn flight(w: world.World, at: math.V) -> [math.V; 25] {
+    let from = ship.at(w, GUNS[side(w)])
+    let dir = math.unit(math.sub(at, from))
+    let s = Shot { pos: from, dir, go: math.mul(dir, FAST), drag: drag(w) }
+    let path = [from; 25]
+    for i in 1..25 {
+        if math.away(s.pos, from) < REACH && math.long(s.go) > SPENT { fall(w, mut s, BEAT) }
+        path[i] = s.pos
+    }
+    path
+}
+
+/// Whether that way finds something that keeps on as it goes.
+fn reaches(path: [math.V; 25], at: math.V, go: math.V, room: f32) -> bool {
+    if math.away(at, path[0]) > REACH { return false }
+    for i in 1..25 {
+        // Seen from the one that swims, the shot goes a little askew.
+        let was = math.sub(path[i - 1], math.mul(go, (i - 1).to_f32() * BEAT))
+        if passed(was, math.sub(path[i], math.mul(go, i.to_f32() * BEAT)), at) < room { return true }
+    }
+    false
+}
+
+fn fire(mut w: world.World) -> bool {
+    // The other gun fires while the near one is still loading.
+    let g = side(w)
+    if w.harpoon.loaded[g] < 1.0 { g = 1 - g }
+    if w.harpoon.loaded[g] < 1.0 { return false }
+    // The oldest shot that holds nothing makes room.
+    let best: u64 = 0
+    let old: f32 = -1.0
+    for i in 0..6 {
+        let s = w.harpoon.shots[i]
+        let age = if s.state == FREE { 1000000.0 } else if s.holds >= BOAT { -0.5 } else { s.since }
+        if age > old {
+            old = age
+            best = i
+        }
+    }
+    let from = ship.at(w, GUNS[g])
+    let dir = math.unit(math.sub(spot(w, w.harpoon.focus), from))
+    w.harpoon.shots[best] = Shot { state: FLYING, pos: math.add(from, math.mul(dir, 2.0)), dir, go: math.mul(dir, FAST), from: g.to_u32(), drag: drag(w) }
+    w.harpoon.loaded[g] = 0.0
+    w.harpoon.recoil[g] = 1.0
+    w.harpoon.fired += 1
+    true
+}
+
+/// Whether a place is over the sea. Far from the surface nobody has to ask.
+fn airy(w: world.World, p: math.V) -> bool {
+    if w.coast.drain <= 0.0 && p.y.abs() > 14.0 { return p.y > 0.0 }
+    p.y > sea.height(w, p.x, p.z)
+}
+
+/// How quickly blood stops a shot fired now. One from the open deck dies a few boat lengths down, so what swims deep has to be followed there.
+fn drag(w: world.World) -> f32 { if w.fold.depth > 5.0 { 0.28 } else { 4.5 } }
+
+/// It drops a little in the air, and in blood it hardly falls and slows down.
+fn fall(w: world.World, mut s: Shot, dt: f32) {
+    if airy(w, s.pos) {
+        s.go.y -= 5.0 * dt
+    } else {
+        s.go = math.mul(s.go, std.f32.max(1.0 - s.drag * dt, 0.0))
+        s.go.y -= 1.2 * dt
+    }
+    s.dir = math.unit(s.go)
+    s.pos = math.add(s.pos, math.mul(s.go, dt))
+}
+
+fn fly(mut w: world.World, i: u64, dt: f32) {
+    let s = w.harpoon.shots[i]
+    let was = s.pos
+    fall(w, mut s, dt)
+    s.tension = 0.1
+    w.harpoon.shots[i] = s
+    for p in 0..prey.HUNTED {
+        let f = w.prey.all[p]
+        if f.kind == 0 || f.dying > 0.0 { continue }
+        if passed(was, s.pos, f.pos) < room(w, f.kind) {
+            prey.strike(mut w, p)
+            stick(mut w, i, p.to_u32() + 1)
+            return
+        }
+    }
+    if w.act.beat == act.RESCUE {
+        for b in 0..boats.ALL {
+            if boats.adrift(w, b) && passed(was, s.pos, w.boats.all[b].pos) < ROOM_BOAT {
+                boats.catch_line(mut w, b)
+                stick(mut w, i, BOAT + b.to_u32())
+                return
+            }
+        }
+    }
+    let stone = s.pos.y < -20.0 && s.pos.y < coast.ground(s.pos.x, s.pos.z)
+    if stone || math.long(s.go) < SPENT || math.away(s.pos, w.ship.pos) > REACH { reel(mut w.harpoon.shots[i]) }
+}
+
+/// How near a flight from `a` to `b` came to a place.
+fn passed(a: math.V, b: math.V, p: math.V) -> f32 {
+    let along = math.sub(b, a)
+    let t = std.f32.clamp(math.dot(math.sub(p, a), along) / std.f32.max(math.dot(along, along), 0.000001), 0.0, 1.0)
+    math.away(math.add(a, math.mul(along, t)), p)
+}
+
+fn stick(mut w: world.World, i: u64, holds: u32) {
+    w.harpoon.shots[i].state = STUCK
+    w.harpoon.shots[i].since = 0.0
+    w.harpoon.shots[i].holds = holds
+    w.harpoon.shots[i].tension = 1.0
+    w.harpoon.struck += 1
+}
+
+/// A stuck one rides on what it holds.
+fn hold(mut w: world.World, i: u64, dt: f32) {
+    let s = w.harpoon.shots[i]
+    if s.holds >= BOAT {
+        let b = (s.holds - BOAT).to_u64()
+        s.pos = math.add(w.boats.all[b].pos, math.v(0.0, 1.2, 0.0))
+        s.tension = math.toward(s.tension, 0.55 + 0.4 * boats.strain(w, b), dt)
+    } else {
+        let f = w.prey.all[s.holds.to_u64() - 1]
+        s.pos = f.pos
+        let far = math.away(f.pos, w.ship.pos)
+        // The big one tears at its line for a while, and what is dying is drawn in on it.
+        let stays: f32 = if f.kind == 3 { 7.5 } else { 2.2 }
+        s.tension = if f.dying > 0.0 { 0.75 } else { math.toward(s.tension, 0.45 + 0.5 * std.f32.smoothstep(20.0, 70.0, far), dt * 1.5) }
+        if f.kind == 0 || (f.dying == 0.0 && (s.since > stays || far > REACH + 30.0)) { reel(mut s) }
+    }
+    w.harpoon.shots[i] = s
+}
+
+pub fn show(mut w: world.World) {
+    for g in 0..2 { w.view.guns[g] = view.Gun { yaw: w.harpoon.yaw[g], pitch: w.harpoon.pitch[g], recoil: w.harpoon.recoil[g], loaded: w.harpoon.loaded[g] } }
+    for i in 0..6 {
+        let s = w.harpoon.shots[i]
+        w.view.harpoons[i] = view.Harpoon {
+            state: s.state.to_f32()
+            pos: math.row(s.pos)
+            dir: math.row(s.dir)
+            from: s.from.to_f32()
+            line_tension: s.tension
+            holds: s.holds.to_f32()
+        }
+    }
+}

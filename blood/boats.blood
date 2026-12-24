@@ -1,0 +1,304 @@
+// Five small boats. They fish near the ship, follow her one by one, are taken by the current, and can be pulled out of it.
+namespace boats
+
+pub const ALL: u64 = 5
+const FISHING: u32 = 0
+const FOLLOWING: u32 = 1
+const TAKEN: u32 = 2
+const LINED: u32 = 3
+const FREED: u32 = 4
+const LOST: u32 = 5
+/// Seconds of pull until a boat is free.
+const PULL: f32 = 5.6
+/// Where each lies to once it is free, along x and z, and where the last current sets it down: outside the tips, and in the gap for whoever looks back.
+const HAVEN: [[f32; 2]; 5] = [[-34.0, -1480.0], [22.0, -1430.0], [-78.0, -1450.0], [58.0, -1490.0], [-6.0, -1400.0]]
+const GAP: [[f32; 2]; 5] = [[-116.0, -2090.0], [96.0, -2060.0], [-68.0, -2110.0], [54.0, -2100.0], [138.0, -2070.0]]
+/// Seconds into the rescue at which each is taken.
+const TAKES: [f32; 5] = [3.0, 11.0, 19.0, 28.0, 38.0]
+/// Where each passes the ship on its way into the dark, in meters to the side.
+const LANES: [f32; 5] = [-48.0, 56.0, -70.0, 44.0, -60.0]
+/// Meters from the middle of the dark at which a boat is gone: it goes over under the tips.
+const GONE: f32 = 560.0
+
+@repr(C) @derive(Copy)
+pub struct Boat {
+    pub state: u32 = 0
+    pub pos: math.V = math.V {}
+    quat: math.Q = math.Q {}
+    heading: f32 = 0.0
+    speed: f32 = 0.0
+    sail: f32 = 0.0
+    lantern: f32 = 0.0
+    /// Seconds it was pulled away from the dark.
+    pulled: f32 = 0.0
+    /// Where it goes in a second.
+    pub go: math.V = math.V {}
+}
+
+@repr(C)
+pub struct Boats {
+    pub all: [Boat; 5] = [Boat {}; 5]
+    /// How much higher each stands in the end, to be seen over the crests before it. What is under that line of sight nobody sees.
+    lift: [f32; 5] = [0.0; 5]
+}
+
+/// Where they fish in the first morning: along x and z.
+const SPOTS: [[f32; 2]; 5] = [[-70.0, -170.0], [105.0, -270.0], [-150.0, -430.0], [190.0, -110.0], [60.0, -560.0]]
+
+pub fn start(mut w: world.World) {
+    for i in 0..ALL { w.boats.all[i] = Boat { pos: math.v(SPOTS[i][0], 0.0, SPOTS[i][1]), heading: i.to_f32() * 1.3, sail: 0.3, lantern: 1.0 } }
+}
+
+/// One more follows after each hunt, and all of them at dawn.
+pub fn enter(mut w: world.World, beat: u32) {
+    let follow: u64 = if beat >= act.PASSAGE { ALL } else if beat == act.QUIET { 3 } else if beat >= act.DUSK { 2 } else if beat == act.SCHOOL { 1 } else { 0 }
+    for i in 0..follow { if w.boats.all[i].state == FISHING { w.boats.all[i].state = FOLLOWING } }
+    // The last of the light finds each where it stands: a line that held long enough lets go, and the others tear.
+    if beat == act.CLOSING {
+        for i in 0..ALL {
+            if w.boats.all[i].state != LINED { continue }
+            w.boats.all[i].state = if w.boats.all[i].pulled > PULL * 0.6 { FREED } else { TAKEN }
+            harpoon.release(mut w, i)
+        }
+    }
+}
+
+pub fn adrift(w: world.World, i: u64) -> bool { w.boats.all[i].state == TAKEN }
+
+/// How hard a boat hangs on its line, 0 to 1.
+pub fn strain(w: world.World, i: u64) -> f32 { std.f32.smoothstep(18.0, 55.0, math.away(w.boats.all[i].pos, w.ship.pos)) }
+
+pub fn catch_line(mut w: world.World, i: u64) {
+    w.boats.all[i].state = LINED
+    w.boats.all[i].pulled = 0.0
+}
+
+/// Where a follower wants to be: astern, in a loose wedge.
+pub fn slot(w: world.World, i: u64) -> math.V {
+    let n = i.to_f32()
+    let side = if i % 2 == 0 { 1.0 } else { -1.0 }
+    if w.act.beat >= act.RISE && !w.posed {
+        // They turn before she does, and run for the open sea.
+        return math.v(pull.GATE.x + (w.ship.pos.x - pull.GATE.x) * 0.7 + side * (22.0 + 9.0 * n), 0.0, w.ship.pos.z + 66.0 + 17.0 * n)
+    }
+    let back = math.mul(math.way(w.ship.heading, 0.0), -58.0 - 17.0 * n)
+    let out = math.mul(math.way(w.ship.heading + std.f32.HALF_PI, 0.0), side * (17.0 + 6.0 * n) + 5.0 * std.f32.sin(w.time * 0.21 + n * 2.0))
+    math.add(w.ship.pos, math.add(back, out))
+}
+
+/// Puts all five in the ship's wake, following.
+pub fn gather(mut w: world.World) {
+    for i in 0..ALL {
+        w.boats.all[i].state = FOLLOWING
+        w.boats.all[i].pos = slot(w, i)
+        w.boats.all[i].heading = w.ship.heading
+        w.boats.all[i].speed = w.ship.speed
+        w.boats.all[i].sail = 1.0
+    }
+}
+
+/// Sets some free, lying to out in front of the strait, and the others are gone.
+pub fn free(mut w: world.World, many: u64) {
+    for i in 0..ALL {
+        w.boats.all[i].state = if i < many { FREED } else { LOST }
+        w.boats.all[i].lantern = if i < many { 1.0 } else { 0.0 }
+        w.boats.all[i].pos = haven(w, i)
+        w.boats.all[i].heading = 3.0
+        w.boats.all[i].sail = 1.0
+    }
+}
+
+/// Where a free one lies to: out there, and still to be seen through the gap.
+fn haven(w: world.World, i: u64) -> math.V {
+    let at = if w.act.beat == act.CLOSING { GAP[i] } else { HAVEN[i] }
+    math.v(at[0], 0.0, at[1])
+}
+
+/// Sets one adrift at a place.
+pub fn cast(mut w: world.World, i: u64, at: math.V) {
+    w.boats.all[i].state = TAKEN
+    w.boats.all[i].pos = at
+}
+
+/// Whether nobody could see a place now: behind the eye, or from under the sea.
+fn unseen(w: world.World, p: math.V) -> bool {
+    let to = math.sub(p, w.eye.pos)
+    math.long(to) > 160.0 && (w.fold.depth > 12.0 || math.dot(math.unit(to), eye.ahead(w)) < 0.2)
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    for i in 0..ALL {
+        let b = w.boats.all[i]
+        // The current takes them one after the other, wherever they are.
+        if w.act.beat == act.RESCUE && b.state <= FOLLOWING && w.act.since > TAKES[i] { b.state = TAKEN }
+        if w.act.beat == act.CLOSING && b.state <= FOLLOWING { b.state = TAKEN }
+        let to = math.sub(coast.VOID, b.pos)
+        let far = std.f32.hypot(to.x, to.z)
+        let flow = pull.at(w, b.pos)
+        if b.state <= FOLLOWING { sails(w, mut b, i, flow, dt) }
+        if b.state == TAKEN { drifts(w, mut b, i, flow, far, dt) }
+        if b.state == LINED {
+            hangs(w, mut b, i, dt)
+            if b.pulled >= PULL {
+                b.state = FREED
+                harpoon.release(mut w, i)
+            }
+        }
+        if b.state == FREED { leaves(w, mut b, i, dt) }
+        if b.state == LOST { b.go = math.mul(flow, 0.6) }
+        if b.state == FREED && w.act.beat == act.CLOSING && (w.act.since * 15.0).to_u64() % 5 == i { w.boats.lift[i] += (hidden(w, b.pos) - w.boats.lift[i]) * 0.36 }
+        // The lantern gets small as the dark comes near, and is gone.
+        let light: f32 = if b.state == LOST { 0.0 } else if b.state == TAKEN { std.f32.lerp(0.25, 1.0, std.f32.smoothstep(GONE, 1150.0, far)) } else { 1.0 }
+        b.lantern = math.toward(b.lantern, light, dt / 3.0)
+        b.pos.x += b.go.x * dt
+        b.pos.z += b.go.z * dt
+        if b.state != LOST { b.pos = math.add(b.pos, apart(w, b.pos, dt)) }
+        ride(w, mut b, w.boats.lift[i], dt)
+        w.boats.all[i] = b
+    }
+}
+
+/// Turns a boat, and works out where it goes: its own way, and the sea's.
+fn row(mut b: Boat, heading: f32, speed: f32, sail: f32, flow: math.V, dt: f32) {
+    b.heading = math.near(b.heading + std.f32.clamp(math.near(heading - b.heading), -0.7, 0.7) * dt)
+    b.speed += (speed - b.speed) * math.ease(1.5, dt)
+    b.sail += (sail - b.sail) * math.ease(1.5, dt)
+    b.go = math.add(math.mul(math.way(b.heading, 0.0), b.speed), flow)
+}
+
+/// Fishing, or in the ship's wake.
+fn sails(w: world.World, mut b: Boat, i: u64, flow: math.V, dt: f32) {
+    let goal = math.sub(slot(w, i), b.pos)
+    goal.y = 0.0
+    let far = math.long(goal)
+    if b.state == FISHING {
+        // They stay in the ship's neighborhood, and keep out of her way.
+        let by = math.sub(b.pos, w.ship.pos)
+        by.y = 0.0
+        let near = math.long(by)
+        if near > 620.0 && unseen(w, b.pos) && w.act.beat < act.QUIET {
+            let a = w.ship.heading + (i.to_f32() - 2.0) * 0.4
+            let spot = math.add(w.ship.pos, math.mul(math.way(a, 0.0), 560.0))
+            if unseen(w, spot) { b.pos = spot }
+        }
+        let shy = near < 55.0 && w.fold.depth < 6.0
+        row(mut b, if shy { math.heading(by) } else { b.heading + 0.08 }, if shy { 6.0 } else { 0.8 }, if shy { 0.9 } else { 0.3 }, math.add(flow, clears(w, b.pos)), dt)
+        return
+    }
+    // One that is called from far away sails up from astern while nobody looks.
+    if far > 330.0 {
+        let back = math.add(w.ship.pos, math.mul(math.way(w.ship.heading + (i.to_f32() - 2.0) * 0.12, 0.0), -240.0))
+        if unseen(w, b.pos) && unseen(w, back) { b.pos = back }
+    }
+    let speed = std.f32.clamp(far * 0.22, 0.0, 17.0)
+    let course = if w.act.beat >= act.RISE { std.f32.PI } else { w.ship.heading }
+    row(mut b, if far < 16.0 { course } else { math.heading(goal) }, if far < 16.0 { w.ship.speed * 0.9 } else { speed }, 1.0, math.add(flow, clears(w, b.pos)), dt)
+}
+
+/// Taken: it still points its bow at the open sea and sails for its life, and goes astern into the dark. It passes near the ship.
+fn drifts(w: world.World, mut b: Boat, i: u64, flow: math.V, far: f32, dt: f32) {
+    let out = math.sub(b.pos, coast.VOID)
+    let lane = std.f32.clamp((w.ship.pos.x + LANES[i] - b.pos.x) * 0.3, -8.0, 8.0) * std.f32.smoothstep(GONE, GONE + 200.0, far)
+    let heading = math.heading(math.v(out.x, 0.0, out.z)) + 0.55 * std.f32.sin(w.time * 0.7 + i.to_f32() * 1.7)
+    row(mut b, heading, 1.0, 0.75 + 0.25 * std.f32.sin(w.time * 5.0 + i.to_f32()), math.v(0.0, 0.0, 0.0), dt)
+    let run = math.unit(flow)
+    // Beside the ship, where there is hope of a line, it fights hardest and holds out longest.
+    let hope = 1.0 - std.f32.smoothstep(70.0, 150.0, math.away(b.pos, w.ship.pos))
+    let hard = std.f32.min(math.long(flow), 14.0) * std.f32.lerp(0.85, 0.66, hope) + std.f32.max(math.long(flow) - 14.0, 0.0) * 0.5 + std.f32.lerp(5.0, 3.0, hope)
+    b.go = math.add(b.go, math.v(run.x * hard + lane, 0.0, run.z * hard))
+    b.go = math.add(b.go, clears(w, b.pos))
+    if far < GONE { b.state = LOST }
+}
+
+/// On the line: it goes where the ship pulls, and comes free after a while of sailing away from the dark.
+fn hangs(w: world.World, mut b: Boat, i: u64, dt: f32) {
+    let n = i.to_f32()
+    let place = math.add(w.ship.pos, math.add(math.mul(math.way(w.ship.heading, 0.0), -46.0 - 5.0 * n), math.mul(math.way(w.ship.heading + std.f32.HALF_PI, 0.0), (if i % 2 == 0 { 1.0 } else { -1.0 }) * (12.0 + 3.0 * n))))
+    let goal = math.sub(place, b.pos)
+    goal.y = 0.0
+    let far = math.long(goal)
+    row(mut b, if far > 12.0 { math.heading(goal) } else { w.ship.heading }, 0.0, 0.9, math.v(0.0, 0.0, 0.0), dt)
+    // The line only pulls. It gives a little, and then the boat comes along.
+    let tug = math.mul(math.unit(goal), std.f32.min(far * 0.35, 15.0))
+    b.go = math.add(math.mul(w.ship.vel, std.f32.smoothstep(0.0, 30.0, far) * 0.4 + 0.6), tug)
+    b.go = math.add(b.go, clears(w, b.pos))
+    b.go.y = 0.0
+    let out = math.sub(w.ship.pos, coast.VOID)
+    let away = math.dot(math.way(w.ship.heading, 0.0), math.unit(math.v(out.x, 0.0, out.z)))
+    if away > -0.1 && w.ship.speed > 2.0 { b.pulled += dt * std.f32.smoothstep(-0.1, 0.4, away) }
+}
+
+/// Free: it takes the wind, leaves for the gap, and lies to out there with its lantern lit.
+fn leaves(w: world.World, mut b: Boat, i: u64, dt: f32) {
+    let goal = math.sub(haven(w, i), b.pos)
+    goal.y = 0.0
+    let far = math.long(goal)
+    if w.act.beat == act.CLOSING {
+        // The last of the sea runs in, and sets it down outside the tips. It keeps its bow to the open.
+        row(mut b, std.f32.PI, 0.0, 1.0, math.mul(math.unit(goal), std.f32.min(far * 0.22, 70.0)), dt)
+        return
+    }
+    row(mut b, if far > 30.0 { math.heading(goal) } else { 3.0 }, std.f32.min(far * 0.2, 17.0), 1.0, math.v(0.0, 0.0, 0.0), dt)
+    b.go = math.add(b.go, clears(w, b.pos))
+}
+
+/// How the boats alongside push the ship.
+pub fn nudge(w: world.World) -> math.V {
+    let sum = math.v(0.0, 0.0, 0.0)
+    for b in w.boats.all { if b.state != LOST { sum = math.sub(sum, math.mul(clears(w, b.pos), 0.10)) } }
+    sum
+}
+
+/// How far its lantern lies under the line of sight over the crests between it and the eye.
+fn hidden(w: world.World, p: math.V) -> f32 {
+    let from = w.eye.pos
+    let far = std.f32.hypot(p.x - from.x, p.z - from.z)
+    if far < 200.0 { return 0.0 }
+    let rim: f32 = -10.0
+    for k in 2..26 {
+        let t = k.to_f32() / 27.0
+        rim = std.f32.max(rim, (sea.height(w, std.f32.lerp(from.x, p.x, t), std.f32.lerp(from.z, p.z, t)) - from.y) / (far * t))
+    }
+    std.f32.clamp(from.y + (rim + 0.013) * far - sea.height(w, p.x, p.z) - 2.0, 0.0, 40.0)
+}
+
+/// Keeps a boat from running into the ship, or through her.
+fn clears(w: world.World, p: math.V) -> math.V {
+    let by = math.sub(p, w.ship.pos)
+    let side = math.way(w.ship.heading + std.f32.HALF_PI, 0.0)
+    let off = math.dot(by, side)
+    let along = math.dot(by, math.way(w.ship.heading, 0.0)).abs()
+    let near = (1.0 - std.f32.smoothstep(12.0, 26.0, off.abs())) * (1.0 - std.f32.smoothstep(34.0, 60.0, along)) * (1.0 - std.f32.smoothstep(6.0, 14.0, w.fold.depth))
+    math.mul(side, (if off < 0.0 { -14.0 } else { 14.0 }) * near)
+}
+
+/// Out of the ship's side, quickly, for one that got into it all the same.
+fn apart(w: world.World, p: math.V, dt: f32) -> math.V {
+    let by = math.sub(p, w.ship.pos)
+    let side = math.way(w.ship.heading + std.f32.HALF_PI, 0.0)
+    let off = math.dot(by, side)
+    let along = math.dot(by, math.way(w.ship.heading, 0.0)).abs()
+    if off.abs() > 9.0 || along > 32.0 || w.fold.depth > 8.0 { return math.v(0.0, 0.0, 0.0) }
+    math.mul(side, (if off < 0.0 { -1.0 } else { 1.0 }) * std.f32.min(9.0 - off.abs(), 30.0 * dt))
+}
+
+/// Lies on the sea, or goes under with it when it is lost.
+fn ride(w: world.World, mut b: Boat, lift: f32, dt: f32) {
+    let ahead = math.way(b.heading, 0.0)
+    let bow = sea.height(w, b.pos.x + ahead.x * 3.5, b.pos.z + ahead.z * 3.5)
+    let stern = sea.height(w, b.pos.x - ahead.x * 3.5, b.pos.z - ahead.z * 3.5)
+    let port = sea.height(w, b.pos.x + ahead.z * 1.5, b.pos.z - ahead.x * 1.5)
+    let starboard = sea.height(w, b.pos.x - ahead.z * 1.5, b.pos.z + ahead.x * 1.5)
+    let up = (bow + stern + port + starboard) * 0.25
+    if b.state == LOST { b.pos.y -= 3.0 * dt } else { b.pos.y = up + lift }
+    b.quat = math.lie(b.heading, std.f32.atan2(bow - stern, 7.0), std.f32.atan2(port - starboard, 3.0) * 0.6)
+}
+
+pub fn show(mut w: world.World) {
+    for i in 0..ALL {
+        let b = w.boats.all[i]
+        // The lantern of one that a shot would reach flares. In the end those that got away are the last warm thing out there, and burn as bright as they can.
+        let bright = if w.act.beat == act.CLOSING && b.state == FREED { 1.0 + 4.0 * std.f32.smoothstep(0.05, 0.3, w.act.part) } else { 1.0 + 0.7 * w.harpoon.glint[i] }
+        w.view.boats[i] = view.Boat { state: b.state.to_f32(), pos: math.row(b.pos), quat: math.turns(b.quat), sail: b.sail, lantern: b.lantern * bright }
+    }
+}

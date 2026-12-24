@@ -1,0 +1,56 @@
+namespace swell_tests
+
+priv struct Room { sea: swell.Swell = swell.Swell {}, turns: fft.Turns = fft.Turns {} }
+
+@inline(never)
+priv fn empty() -> Vec<Room> {
+    let room = Vec.with_capacity<Room>(1)
+    room.push(Room {})
+    room
+}
+
+priv fn fill(mut r: Room, big: f32) {
+    fft.wind(mut r.turns)
+    swell.start(mut r.sea, 7, world.STEP)
+    for _ in 0..3 { swell.step(mut r.sea, big, 0.0, world.STEP, r.turns) }
+}
+
+/// The height from trough to crest, as a sailor would call it.
+priv fn high(mut r: Room, big: f32) -> f32 {
+    fill(mut r, big)
+    let sum: f32 = 0.0
+    for i in 0..4000 {
+        let h = swell.up(r.sea, i.to_f32() * 7.31, i.to_f32() * -3.17)
+        sum += h * h
+    }
+    std.f32.sqrt(sum / 4000.0) * 4.0
+}
+
+test "the sea is as high as it is called" {
+    let room = empty()
+    let quiet = high(mut room[0], 0.0)
+    let big = high(mut room[0], 1.0)
+    assert quiet > swell.QUIET_HEIGHT * 0.5
+    assert quiet < swell.QUIET_HEIGHT * 1.5
+    assert big > swell.BIG_HEIGHT * 0.5
+    assert big < swell.BIG_HEIGHT * 1.5
+}
+
+priv fn seams(mut r: Room) {
+    fill(mut r, 1.0)
+    for i in 0..40 {
+        let x = -9.0 + 0.71 * i.to_f32()
+        for tile in 0..3 {
+            let here = swell.between(r.sea.height, tile, x, 1.3)
+            assert (here - swell.between(r.sea.height, tile, x + swell.SIZE[tile], 1.3 - swell.SIZE[tile])).abs() < 0.01
+        }
+        assert (swell.up(r.sea, -0.002, x) - swell.up(r.sea, 0.002, x)).abs() < 0.02
+        assert (swell.up(r.sea, x, -0.002) - swell.up(r.sea, x, 0.002)).abs() < 0.02
+    }
+}
+
+test "a tile repeats, and there is no step where x or z is zero" {
+    let room = empty()
+    seams(mut room[0])
+    assert room[0].sea.height[5] != 0.0
+}

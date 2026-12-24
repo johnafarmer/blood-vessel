@@ -1,0 +1,72 @@
+// What the page can call. It lends the memory and hands it back each time, so nothing here keeps anything.
+namespace doors
+
+@export("ocean_size")
+pub fn ocean_size() -> u32 { std.mem.size_of<world.World>().to_u32() }
+
+/// How many f32 the view block has. It lies at the start of the memory, then the two pictures of the sea, 128 by 128 by 3 points of four half floats each.
+@export("ocean_view")
+pub fn ocean_view() -> u32 { (std.mem.size_of<view.View>() / 4).to_u32() }
+
+@export("ocean_start")
+pub fn ocean_start(mut w: [world.World], seed: u32) {
+    world.start(mut w[0], seed)
+    world.show(mut w[0], 0.0)
+}
+
+/// The title's moonlit sea, in the same memory. It has to be all zero for this too.
+@export("ocean_title")
+pub fn ocean_title(mut w: [world.World]) {
+    title.start(mut w[0])
+    world.show(mut w[0], 0.0)
+}
+
+/// Lets time go by, in steps of a sixtieth of a second and no more than four of them. Answers how many it took.
+@export("ocean_frame")
+pub fn ocean_frame(mut w: [world.World], seconds: f64) -> u32 {
+    let took: u32 = 0
+    if !w[0].paused {
+        w[0].left = std.f32.clamp(w[0].left + seconds.to_f32(), 0.0, world.STEP * 4.0)
+        while w[0].left >= world.STEP * 0.5 {
+            w[0].left -= world.STEP
+            world.step(mut w[0], world.STEP)
+            took += 1
+        }
+    }
+    world.show(mut w[0], took.to_f32() * world.STEP)
+    took
+}
+
+/// 0 wheel to port, 1 to starboard, 2 more sail, 3 less, 4 down, 5 up, 6 see her from outside, 7 a hand is on the view.
+@export("ocean_key")
+pub fn ocean_key(mut w: [world.World], which: u32, down: u32) { hands.key(mut w[0].hands, which.to_u64(), down != 0 && !w[0].paused) }
+
+/// A thumb or a stick on the wheel and the sails, -1 to 1 each, added to the keys. It stays until it is set again. While paused it only lets go.
+@export("ocean_lean")
+pub fn ocean_lean(mut w: [world.World], steer: f32, trim: f32) { hands.lean(mut w[0].hands, if w[0].paused { 0.0 } else { steer }, if w[0].paused { 0.0 } else { trim }) }
+
+/// Turns the eye, in radians to starboard and up.
+@export("ocean_look")
+pub fn ocean_look(mut w: [world.World], yaw: f32, pitch: f32) { if !w[0].paused { hands.look(mut w[0].hands, yaw, pitch) } }
+
+@export("ocean_click")
+pub fn ocean_click(mut w: [world.World]) { if !w[0].paused { hands.click(mut w[0].hands) } }
+
+/// 0 pause, 1 less movement, 2 width of the picture over its height.
+@export("ocean_set")
+pub fn ocean_set(mut w: [world.World], what: u32, value: f32) {
+    if what == 0 { w[0].paused = value > 0.5 }
+    if what == 1 { w[0].calm = value > 0.5 }
+    if what == 2 { w[0].aspect = std.f32.clamp(value, 0.3, 4.0) }
+}
+
+/// Puts the game into a moment, for a picture. The numbers are those of web/poses.js.
+@export("ocean_pose")
+pub fn ocean_pose(mut w: [world.World], which: u32) {
+    pose.set(mut w[0], which)
+    world.show(mut w[0], 0.0)
+}
+
+/// How high the sea stands at a place. For tests.
+@export("ocean_height")
+pub fn ocean_height(w: [world.World], x: f32, z: f32) -> f32 { sea.height(w[0], x, z) }

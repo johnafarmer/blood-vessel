@@ -1,0 +1,346 @@
+// The rules of the act that may never break. Each test hands the world to a function of its own, because it is large.
+namespace game_tests
+
+@inline(never)
+priv fn begun(seed: u32) -> Vec<world.World> {
+    let room = Vec.with_capacity<world.World>(1)
+    room.push(world.World {})
+    world.start(mut room[0], seed)
+    room
+}
+
+priv fn go(mut w: world.World, seconds: f32) { for _ in 0..(seconds * 60.0).to_u64() { world.step(mut w, world.STEP) } }
+
+/// The same for long whiles: the swell stands still meanwhile, which saves nearly all of the work, and everything else is as ever.
+priv fn pass(mut w: world.World, seconds: f32) {
+    let dt = world.STEP
+    for _ in 0..(seconds * 60.0).to_u64() {
+        w.time += dt
+        hands.step(mut w, dt)
+        act.step(mut w, dt)
+        clock.step(mut w, dt)
+        weather.step(mut w, dt)
+        coast.step(mut w, dt)
+        pull.step(mut w, dt)
+        fold.step(mut w, dt)
+        ship.step(mut w, dt)
+        prey.step(mut w, dt)
+        trail.step(mut w, dt)
+        harpoon.step(mut w, dt)
+        boats.step(mut w, dt)
+        eye.step(mut w, dt)
+    }
+}
+
+/// Puts the ship into a beat, at a place, sealed at a depth or open on the sea.
+priv fn at(mut w: world.World, beat: u32, x: f32, z: f32, depth: f32) {
+    fold.settle(mut w, if depth > 0.0 { 1.0 } else { 0.0 }, depth)
+    ship.place(mut w, x, z, 0.0)
+    w.ship.speed = 10.0
+    act.enter(mut w, beat)
+}
+
+priv fn waits(mut w: world.World) {
+    // Nobody hunts, so nothing but the morning ends.
+    go(mut w, 70.0)
+    assert w.act.beat == act.FIRST
+    let hour = w.clock.hour
+    for _ in 0..12 {
+        go(mut w, 5.0)
+        assert w.clock.hour >= hour
+        hour = w.clock.hour
+    }
+    assert w.act.beat == act.FIRST
+    assert w.clock.hour <= 11.01
+    assert w.ship.speed > 5.0
+}
+
+test "no beat ends without its deed, and the world waits while she sails on" {
+    let room = begun(7)
+    waits(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn takes(mut w: world.World, kind: u32, many: u32) { for _ in 0..many { act.pearl(mut w, kind) } }
+
+priv fn counts(mut w: world.World) {
+    at(mut w, act.SCHOOL, 0.0, -900.0, 30.0)
+    // All three are taken at once. The third pearl belongs to the school and to no later beat.
+    takes(mut w, 2, 3)
+    go(mut w, 0.1)
+    assert w.act.beat == act.DUSK
+    at(mut w, act.NIGHT, 0.0, -900.0, 30.0)
+    go(mut w, 2.0)
+    assert w.act.beat == act.NIGHT
+    takes(mut w, 3, 1)
+    go(mut w, 0.1)
+    assert w.act.beat == act.QUIET
+}
+
+test "pearls are counted by what they came from, so none ends a later beat" {
+    let room = begun(7)
+    counts(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn drifts_in(mut w: world.World) {
+    at(mut w, act.SCHOOL, 0.0, -900.0, 30.0)
+    // Two die, and the third is dying as the beat turns.
+    w.prey.all[0].dying = 0.9
+    w.prey.all[1].dying = 0.9
+    w.prey.all[2].dying = 0.2
+    go(mut w, 1.0)
+    assert w.act.beat == act.DUSK
+    assert w.prey.all[2].dying > 0.0
+    go(mut w, 4.0)
+    assert w.act.pearls == 3
+    assert w.act.beat == act.DUSK
+}
+
+test "a pearl still on the line at a change of beat comes aboard and ends nothing" {
+    let room = begun(7)
+    drifts_in(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn same_one(mut w: world.World) {
+    at(mut w, act.DUSK, 0.0, -700.0, 0.0)
+    w.clock.hour = 20.3
+    go(mut w, 2.0)
+    prey.strike(mut w, prey.BIG)
+    go(mut w, 3.0)
+    // It was hit and shows it: it is further off than a harpoon reaches.
+    assert math.away(w.prey.all[prey.BIG].pos, w.ship.pos) > 200.0
+    let was = w.prey.all[prey.BIG].pos
+    for _ in 0..2400 {
+        if w.act.beat != act.DUSK { break }
+        was = w.prey.all[prey.BIG].pos
+        world.step(mut w, world.STEP)
+    }
+    assert w.act.beat == act.NIGHT
+    assert w.prey.all[prey.BIG].hits == 1
+    assert math.away(w.prey.all[prey.BIG].pos, was) < 2.0
+}
+
+test "the big one of the dusk is the big one of the night, with the wound it has" {
+    let room = begun(7)
+    same_one(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn comes_back(mut w: world.World, beat: u32, i: u64) {
+    at(mut w, beat, 0.0, -900.0, 30.0)
+    pass(mut w, 3.0)
+    // The ship is suddenly somewhere else, far from it and from its trail.
+    ship.place(mut w, 330.0, -1500.0, 2.0)
+    let near: f32 = 1000000.0
+    for _ in 0..90 {
+        pass(mut w, 1.0)
+        near = std.f32.min(near, math.away(w.prey.all[i].pos, w.ship.pos))
+    }
+    assert w.prey.all[i].kind != 0
+    assert near < 110.0
+}
+
+test "one that was lost comes by again" {
+    let room = begun(7)
+    comes_back(mut room[0], act.FIRST, 0)
+    let other = begun(8)
+    comes_back(mut other[0], act.NIGHT, prey.BIG)
+    assert room[0].time > 0.0
+}
+
+/// How far out she gets in a while of the rescue, straight away from the dark under full sail.
+priv fn sails_out(mut w: world.World, depth: f32) {
+    at(mut w, act.RESCUE, 80.0, -1750.0, depth)
+    ship.place(mut w, 80.0, -1750.0, std.f32.PI)
+    hands.key(mut w.hands, hands.MORE, true)
+    pass(mut w, 25.0)
+    let early = w.ship.pos.z
+    if depth == 0.0 { assert early > -1720.0 }
+    for _ in 0..200 {
+        w.ship.heading = std.f32.PI
+        pass(mut w, 1.0)
+        if w.act.beat == act.CLOSING { break }
+    }
+    assert w.act.beat == act.CLOSING
+    assert w.ship.pos.z < early
+    pass(mut w, act.SHUTTING + 1.0)
+    // The wheel looks back out, she lies in the gap, shut and on the sea.
+    assert w.ship.heading.abs() > 2.6
+    assert w.ship.pos.z < -2600.0
+    assert w.ship.pos.z > coast.VOID.z
+    assert w.fold.shut == 1.0
+    assert w.fold.depth < 1.0
+}
+
+test "the best sailing beats the pull for a while, and the pull wins in the end, above and below" {
+    let room = begun(7)
+    sails_out(mut room[0], 0.0)
+    let other = begun(7)
+    sails_out(mut other[0], 40.0)
+    assert room[0].time > 0.0
+}
+
+priv fn is_lifted(mut w: world.World) {
+    at(mut w, act.PASSAGE, 80.0, -1500.0, 90.0)
+    w.clock.hour = act.LIGHT + 0.001
+    go(mut w, 2.0)
+    assert w.act.beat == act.RISE
+    go(mut w, act.RISING - 5.0)
+    assert w.fold.depth < 1.0
+    go(mut w, 10.0)
+    assert w.act.beat == act.RESCUE
+}
+
+test "nobody is below when the coast rises" {
+    let room = begun(7)
+    is_lifted(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn is_brought_round(mut w: world.World, beat: u32) {
+    at(mut w, beat, 1300.0, -700.0, 0.0)
+    ship.place(mut w, 1300.0, -700.0, 1.5)
+    if beat == act.PASSAGE { w.clock.hour = 29.4 }
+    pass(mut w, 240.0)
+}
+
+test "a ship that is left to herself far out is brought round" {
+    let room = begun(7)
+    is_brought_round(mut room[0], act.MORNING)
+    assert std.f32.hypot(room[0].ship.pos.x, room[0].ship.pos.z + 1050.0) < 1300.0
+    let other = begun(7)
+    // Beside the strait nothing rises. The current takes her between the hooks first.
+    is_brought_round(mut other[0], act.PASSAGE)
+    assert other[0].act.beat >= act.RISE
+    assert room[0].time > 0.0
+}
+
+priv fn rises_ahead(mut w: world.World, x: f32, z: f32) {
+    at(mut w, act.PASSAGE, x, z, 0.0)
+    ship.place(mut w, x, z, math.heading(math.sub(coast.STRAIT, w.ship.pos)))
+    w.clock.hour = 29.4
+    for _ in 0..2000 {
+        if w.act.beat != act.PASSAGE { break }
+        pass(mut w, 0.1)
+    }
+    assert w.act.beat == act.RISE
+    // Both hooks stand whole in front of her, from wherever she came, and the sun is up.
+    assert (act.strait(w) - act.BEFORE).abs() < 30.0
+    assert w.clock.hour > act.LIGHT
+    assert math.near(math.heading(math.sub(coast.STRAIT, w.ship.pos)) - w.ship.heading).abs() < 0.3
+    pass(mut w, act.RISING - 1.0)
+    assert act.strait(w) > 650.0
+}
+
+test "the coast rises in front of her and not over her, also for one who comes from the side or was there too early" {
+    let room = begun(7)
+    rises_ahead(mut room[0], 40.0, -900.0)
+    let other = begun(7)
+    rises_ahead(mut other[0], 900.0, -1500.0)
+    let early = begun(7)
+    rises_ahead(mut early[0], 80.0, -2150.0)
+    assert room[0].time > 0.0
+}
+
+priv fn asks_once(mut w: world.World) {
+    at(mut w, act.SCHOOL, 0.0, -900.0, 30.0)
+    go(mut w, 6.0)
+    assert w.say.line != 8
+    at(mut w, act.DUSK, 0.0, -900.0, 30.0)
+    w.act.pearl_new = 1000.0
+    go(mut w, 6.0)
+    assert w.say.line == 8
+    // Whoever stays down is asked once, keeps the depth they chose, and still reaches the night.
+    go(mut w, 12.0)
+    assert w.say.line == 0
+    assert fold.sealed(w)
+    assert w.fold.depth > 25.0
+    w.clock.hour = 20.4
+    pass(mut w, 40.0)
+    assert w.act.beat == act.NIGHT
+}
+
+test "at dusk somebody who is still under is asked up once, and not lifted" {
+    let room = begun(7)
+    asks_once(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn fights(mut w: world.World) {
+    at(mut w, act.NIGHT, 0.0, -700.0, 30.0)
+    go(mut w, 1.0)
+    // While its pearl is shut two hits count, and no more.
+    for _ in 0..6 { prey.strike(mut w, prey.BIG) }
+    assert w.prey.all[prey.BIG].hits == 2
+    assert w.prey.all[prey.BIG].dying == 0.0
+    // It comes at her, opens, breaks through the surface once, and waits up there for a while.
+    let opens: u32 = 0
+    let was = false
+    let high: f32 = -100.0
+    for _ in 0..7200 {
+        world.step(mut w, world.STEP)
+        let open = fight.opened(w)
+        if open && !was { opens += 1 }
+        was = open
+        high = std.f32.max(high, w.prey.all[prey.BIG].pos.y)
+        if w.prey.fight.leapt && opens >= 3 { break }
+    }
+    assert w.prey.fight.leapt
+    assert high > 4.0
+    assert opens >= 3
+    // An open pearl counts, once for each opening.
+    for _ in 0..7200 {
+        if fight.opened(w) { break }
+        world.step(mut w, world.STEP)
+    }
+    prey.strike(mut w, prey.BIG)
+    prey.strike(mut w, prey.BIG)
+    assert w.prey.all[prey.BIG].hits == 3
+}
+
+test "only the pearl ends the big one, and once in the fight it breaks through the surface" {
+    let room = begun(7)
+    fights(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn frees(mut w: world.World) {
+    at(mut w, act.RESCUE, 80.0, -1750.0, 0.0)
+    ship.place(mut w, 80.0, -1750.0, std.f32.PI)
+    boats.gather(mut w)
+    boats.cast(mut w, 0, math.v(120.0, 0.0, -1720.0))
+    boats.catch_line(mut w, 0)
+    w.harpoon.shots[0] = harpoon.Shot { state: 2, holds: 21 }
+    assert harpoon.load(w) > 0.0
+    go(mut w, 5.0)
+    assert w.boats.all[0].state == 3
+    go(mut w, 3.0)
+    assert w.boats.all[0].state == 4
+    assert harpoon.load(w) == 0.0
+}
+
+test "about six seconds of sailing for the daylight free a boat, and the line lets go" {
+    let room = begun(7)
+    frees(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn stays_down(mut w: world.World) {
+    at(mut w, act.MORNING, 0.0, -1200.0, 30.0)
+    hands.key(mut w.hands, hands.DOWN, true)
+    go(mut w, 20.0)
+    assert w.fold.depth <= 131.0
+    hands.key(mut w.hands, hands.UP, true)
+    go(mut w, 5.0)
+    // One against the other is neither.
+    assert fold.sealed(w)
+    assert w.fold.depth > 20.0
+}
+
+test "she goes no deeper than she can, and every key at once does no harm" {
+    let room = begun(7)
+    stays_down(mut room[0])
+    assert room[0].time > 0.0
+}

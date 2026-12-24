@@ -1,0 +1,125 @@
+// Moments to photograph. Each sets the state the game reaches by itself, and time then runs on from there. The numbers are those of web/poses.js.
+namespace pose
+
+/// Puts the ship somewhere in a beat, at an hour, folded and deep as asked.
+fn at(mut w: world.World, beat: u32, part: f32, hour: f32, place: [f32; 3], shut: f32, depth: f32) {
+    w.act.part = part
+    w.clock.hour = hour
+    weather.settle(mut w)
+    coast.settle(mut w)
+    pull.start(mut w)
+    fold.settle(mut w, shut, depth)
+    ship.place(mut w, place[0], place[1], place[2])
+    act.enter(mut w, beat)
+    w.act.part = part
+    w.act.since = part * (if beat == act.RISE { act.RISING } else if beat == act.RESCUE { act.HOLDING } else if beat == act.CLOSING { act.SHUTTING } else { 60.0 })
+    weather.settle(mut w)
+    coast.settle(mut w)
+    pull.start(mut w)
+    w.act.pearls = [0u32, 0, 1, 3, 3, 4, 4, 4, 4, 4][beat.to_u64()]
+    // The sea needs a moment to become the one this weather makes.
+    sea.step(mut w, world.STEP)
+    ship.place(mut w, place[0], place[1], place[2])
+    if beat >= act.PASSAGE { boats.gather(mut w) }
+}
+
+/// Looks from outside: how far to starboard of the bow the view goes, how far up, and from how far.
+fn outside(mut w: world.World, yaw: f32, pitch: f32, far: f32) {
+    w.eye.outside = true
+    w.eye.mode = 1.0
+    w.eye.out_yaw = yaw
+    w.eye.out_pitch = pitch
+    w.eye.far = far
+}
+
+/// Something to follow, seen from the ship: how far to starboard, up and ahead.
+fn quarry(mut w: world.World, kind: u32, place: math.V, heading: f32) {
+    for i in 1..prey.HUNTED { w.prey.all[i].kind = 0 }
+    prey.put(mut w, 0, kind, ship.at(w, place), w.ship.heading + heading)
+    // The big one opens its jaws, and shows its pearl.
+    if kind == 3 {
+        w.prey.all[0].jaw = 0.8
+        w.prey.all[0].open = 0.8
+    }
+    trail.settle(mut w, 0)
+}
+
+/// The small ones, in a loose row below the bow, all going the ship's way.
+fn school(mut w: world.World) {
+    for k in 0..6 {
+        let n = k.to_f32()
+        let place = math.v(-20.0 - 14.0 * n, -18.0 - 1.5 * n, -48.0 + 8.0 * n)
+        prey.put(mut w, prey.HUNTED + k, 4, ship.at(w, place), w.ship.heading + 0.1)
+    }
+}
+
+pub fn set(mut w: world.World, which: u32) {
+    w.posed = true
+    w.eye.outside = false
+    w.eye.mode = 0.0
+    if which == 0 {
+        // The wind is astern, the low sun stands behind her sails, and the hooks far off beside her.
+        at(mut w, act.MORNING, 0.5, 6.2, [-1175.0, -1600.0, -0.84], 0.0, 0.0)
+        outside(mut w, 1.34, 0.06, 52.0)
+    }
+    if which == 1 {
+        at(mut w, act.FIRST, 0.0, 10.5, [40.0, -640.0, 1.30], 1.0, 34.0)
+        outside(mut w, -1.32, -0.34, 58.0)
+        quarry(mut w, 1, math.v(2.0, -13.0, -25.0), 0.1)
+        school(mut w)
+    }
+    if which == 2 { at(mut w, act.MORNING, 0.4, 6.5, [-100.0, -1380.0, 0.12], 0.0, 0.0) }
+    if which == 3 {
+        at(mut w, act.SCHOOL, 0.0, 13.0, [-6.0, -905.0, 0.04], 1.0, 58.0)
+        quarry(mut w, 3, math.v(20.5, 18.5, -38.0), 1.15)
+    }
+    if which == 4 {
+        at(mut w, act.PASSAGE, 0.7, 6.1, [40.0, -1330.0, 0.02], 0.0, 0.0)
+        outside(mut w, 0.0, -0.06, 118.0)
+    }
+    if which == 5 {
+        at(mut w, act.RISE, 0.97, 6.6, [60.0, -1690.0, 0.02], 0.0, 0.0)
+        // The eye chooses its own place here, as it does for a player.
+        outside(mut w, 0.0, -0.07, 0.0)
+    }
+    if which == 6 {
+        at(mut w, act.FIRST, 0.0, 9.0, [60.0, -300.0, 0.6], 0.5, 0.6)
+        outside(mut w, -1.1, -0.05, 58.0)
+    }
+    if which == 7 {
+        at(mut w, act.DUSK, 0.6, 18.8, [100.0, -1100.0, 2.6], 0.0, 0.0)
+        outside(mut w, 0.35, -0.03, 80.0)
+    }
+    if which == 8 {
+        at(mut w, act.NIGHT, 0.2, 21.4, [-60.0, -1300.0, 0.5], 0.0, 0.0)
+        outside(mut w, 0.25, -0.03, 70.0)
+    }
+    if which == 9 { at(mut w, act.NIGHT, 0.0, 20.4, [-100.0, -1380.0, 0.12], 0.0, 0.0) }
+    if which == 10 { at(mut w, act.QUIET, 0.95, 29.7, [-66.0, -2606.0, -1.30], 1.0, 84.0) }
+    if which == 11 {
+        at(mut w, act.RESCUE, 0.3, 6.6, [0.0, -2500.0, 2.9], 0.0, 0.0)
+        // Three drift by.
+        let near = ship.at(w, math.v(-16.0, 0.0, -96.0))
+        let mid = ship.at(w, math.v(20.0, 0.0, -128.0))
+        let far = ship.at(w, math.v(-52.0, 0.0, -170.0))
+        boats.cast(mut w, 0, near)
+        boats.cast(mut w, 1, mid)
+        boats.cast(mut w, 2, far)
+    }
+    if which == 12 { at(mut w, act.CLOSING, 0.5, 6.6, [0.0, -2720.0, 3.1], 0.8, 0.0) }
+    // The gap, and the lanterns of none, two and all five in it.
+    if which >= 15 {
+        at(mut w, act.CLOSING, 0.2, 6.6, [0.0, -2720.0, 3.1], 0.0, 0.0)
+        boats.free(mut w, [0u64, 2, 5][(which - 15).to_u64()])
+    }
+    if which == 13 {
+        at(mut w, act.NIGHT, 0.0, 23.0, [-6.0, -900.0, 0.04], 1.0, 38.0)
+        quarry(mut w, 3, math.v(20.5, 18.5, -38.0), 1.15)
+    }
+    if which == 14 {
+        at(mut w, act.QUIET, 0.6, 28.4, [-60.0, -1300.0, 0.2], 0.0, 0.0)
+        outside(mut w, 0.3, -0.04, 74.0)
+    }
+    eye.settle(mut w)
+    cues.settle(mut w)
+}

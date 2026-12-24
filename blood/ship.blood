@@ -1,0 +1,306 @@
+// The ship: wheel and rudder, sail and way, and how she lies on the sea or flies in it. She answers at once and stops late.
+namespace ship
+
+/// Meters a second under full sail, and below.
+const FAST: f32 = 13.6
+const FAST_BELOW: f32 = 11.0
+/// Radians the wheel turns to either side.
+const LOCK: f32 = 2.6
+/// Where the hull feels the sea: along the keel from the bow, and at both sides.
+const BOW: f32 = 18.0
+const SIDE: f32 = 4.5
+/// Half the free water between the hooks.
+const STRAIT: f32 = 225.0
+
+@repr(C)
+pub struct Ship {
+    pub pos: math.V = math.V {}
+    pub vel: math.V = math.V {}
+    pub quat: math.Q = math.Q {}
+    pub heading: f32 = 0.0
+    pub turning: f32 = 0.0
+    /// Through the sea, along the bow.
+    pub speed: f32 = 0.0
+    pub pitch: f32 = 0.0
+    pub heel: f32 = 0.0
+    pitching: f32 = 0.0
+    heeling: f32 = 0.0
+    /// How far the wheel is turned, clockwise to the one who steers.
+    pub wheel: f32 = 0.0
+    pub sail: f32 = 0.0
+    pub shudder: f32 = 0.0
+    swim: f32 = 0.0
+    wet: f32 = 0.0
+    /// 1 as she breaks out of the sea, falling to 0.
+    pub leap: f32 = 0.0
+    /// How far the bow stood out of the sea a step ago.
+    clear: f32 = 0.0
+    /// 1 as the bow slams into a swell, falling to 0.
+    slam: f32 = 0.0
+    needle: f32 = 0.0
+}
+
+/// How the hull would lie if it only followed the sea.
+@derive(Copy)
+priv struct Rest { up: f32, pitch: f32, heel: f32, bow: f32 }
+
+pub fn start(mut w: world.World) {
+    w.ship.sail = 0.8
+    place(mut w, 0.0, 0.0, 0.12)
+    w.ship.speed = 10.0
+    w.ship.needle = bearing(w)
+}
+
+/// Puts her somewhere, lying as the sea wants it.
+pub fn place(mut w: world.World, x: f32, z: f32, heading: f32) {
+    w.ship.pos = math.v(x, 0.0, z)
+    w.ship.heading = heading
+    let r = rest(w)
+    w.ship.pos.y = r.up
+    w.ship.pitch = r.pitch
+    w.ship.heel = r.heel
+    w.ship.pitching = 0.0
+    w.ship.heeling = 0.0
+    w.ship.turning = 0.0
+    w.ship.quat = math.lie(heading, r.pitch, r.heel)
+    w.ship.needle = bearing(w)
+}
+
+fn rest(w: world.World) -> Rest {
+    let s = w.ship
+    let ahead = math.way(s.heading, 0.0)
+    let x = s.pos.x
+    let z = s.pos.z
+    let bow = sea.height(w, x + ahead.x * BOW, z + ahead.z * BOW)
+    let stern = sea.height(w, x - ahead.x * BOW, z - ahead.z * BOW)
+    let fore = sea.height(w, x + ahead.x * BOW * 0.5, z + ahead.z * BOW * 0.5)
+    let after = sea.height(w, x - ahead.x * BOW * 0.5, z - ahead.z * BOW * 0.5)
+    // Starboard is a quarter turn on from the bow.
+    let port = sea.height(w, x + ahead.z * SIDE, z - ahead.x * SIDE)
+    let starboard = sea.height(w, x - ahead.z * SIDE, z + ahead.x * SIDE)
+    // The deep feels little of the waves.
+    let feel = std.f32.exp(0.0 - w.fold.depth / 9.0)
+    let up = (bow + stern) * 0.12 + (fore + after) * 0.18 + (port + starboard) * 0.20
+    Rest {
+        up: up * feel - w.fold.depth
+        pitch: std.f32.atan2((bow - stern) * 0.55 + (fore - after) * 0.9, BOW * 2.0) * feel
+        heel: std.f32.atan2(port - starboard, SIDE * 2.0) * 0.55 * feel
+        bow
+    }
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    let last = w.act.beat == act.CLOSING
+    let below = std.f32.smoothstep(0.0, 6.0, w.fold.depth)
+    let flow = pull.current(w)
+    let tow = harpoon.tow(w)
+    steer(mut w, flow, tow, last, dt)
+    way(mut w, below, dt)
+    turn(mut w, below, last, dt)
+
+    let ahead = math.way(w.ship.heading, 0.0)
+    // The dark holds what it has: short of it the current slackens, and she lies in the mouth of it.
+    let hold = if last { 1.0 } else { 1.0 - brink(w) }
+    let moved = math.add(math.add(math.mul(ahead, w.ship.speed), tow), math.mul(flow, hold))
+    moved = past(w, moved)
+    w.ship.pos.x += moved.x * dt
+    w.ship.pos.z += moved.z * dt
+    w.ship.vel.x = moved.x
+    w.ship.vel.z = moved.z
+    lie(mut w, below, dt)
+
+    w.ship.shudder = std.f32.max(w.ship.shudder - dt / 1.4, 0.0)
+    w.ship.leap = std.f32.max(w.ship.leap - dt / 2.4, 0.0)
+    w.ship.slam = std.f32.max(w.ship.slam - dt / 0.8, 0.0)
+    w.ship.swim += (1.1 + 0.30 * w.ship.speed) * dt
+    if w.ship.swim > std.f32.TAU * 100.0 { w.ship.swim -= std.f32.TAU * 100.0 }
+    w.ship.wet = if w.fold.depth > 1.0 { 1.0 } else { std.f32.max(w.ship.wet - dt / 25.0, 0.15) }
+    // The needle comes round quickly and never jumps.
+    w.ship.needle = math.near(w.ship.needle + math.near(bearing(w) - w.ship.needle) * math.ease(0.35, dt))
+}
+
+/// The wheel keeps some turn and comes back by itself. A current, or something on the line, can be felt in it.
+fn steer(mut w: world.World, flow: math.V, tow: math.V, last: bool, dt: f32) {
+    let hand = if last { 0.0 } else { w.hands.steer }
+    let tug: f32 = 0.0
+    if !last && !w.posed {
+        let much: f32 = if w.act.beat == act.RESCUE { 0.10 } else { 0.42 }
+        let run = std.f32.hypot(flow.x, flow.z)
+        // In the last morning, and as the coast comes up, the strait draws her bow to itself. A hand on the wheel is stronger.
+        let morning = w.act.beat == act.PASSAGE || w.act.beat == act.RISE
+        if morning {
+            run = 0.0
+            let late = if w.act.beat == act.RISE { 1.0 } else { std.f32.smoothstep(act.LIGHT - 1.0, act.LIGHT - 0.35, w.clock.hour) }
+            tug = std.f32.clamp(math.near(math.heading(math.sub(pull.GATE, w.ship.pos)) - w.ship.heading) * 2.4, -1.0, 1.0) * std.f32.lerp(0.35, 0.85, late)
+        }
+        if run > 0.2 { tug = std.f32.clamp(math.near(math.heading(flow) - w.ship.heading) * 1.4, -1.0, 1.0) * std.f32.smoothstep(0.2, 4.0, run) * much }
+        if math.long(tow) > 0.5 { tug = std.f32.clamp(math.near(math.heading(tow) - w.ship.heading), -1.0, 1.0) * 0.3 }
+    }
+    let goal = if hand != 0.0 { hand } else { tug }
+    // Against the turn it has, the hands spin it faster.
+    let quick: f32 = if hand == 0.0 { 1.15 } else if hand * w.ship.wheel < 0.0 { 6.5 } else { 4.2 }
+    w.ship.wheel = math.toward(w.ship.wheel, goal * LOCK, quick * dt)
+}
+
+/// Sail and way. Any wind drives her, one from behind a little better, and down a swell she runs.
+fn way(mut w: world.World, below: f32, dt: f32) {
+    let last = w.act.beat == act.CLOSING
+    if !last { w.ship.sail = std.f32.clamp(w.ship.sail + w.hands.trim * 0.55 * dt, 0.0, 1.0) }
+    let run = 0.88 + 0.12 * std.f32.cos(w.ship.heading - weather.TOWARD)
+    let breeze = std.f32.clamp(0.62 + 0.042 * w.weather.wind, 0.6, 1.22)
+    let gust = 1.0 + 0.045 * std.f32.sin(w.time * 0.31) + 0.03 * std.f32.sin(w.time * 0.83 + 1.3)
+    // Whoever comes to the strait before the morning does finds hardly any wind there.
+    let lull = if w.act.beat == act.QUIET { 1.0 - 0.85 * std.f32.smoothstep(-620.0, -1050.0, w.ship.pos.z) } else { 1.0 }
+    let sailed = FAST * run * breeze * gust * lull * (0.10 + 0.90 * w.ship.sail)
+    let swum = FAST_BELOW * (0.12 + 0.88 * w.ship.sail)
+    let hard = std.f32.min((w.ship.wheel / LOCK).abs(), 1.0)
+    let want = std.f32.lerp(sailed, swum, below) * (1.0 - harpoon.load(w)) * (1.0 - 0.14 * hard)
+    if last { want = 0.0 }
+    // She gathers way soon and loses it late, later still below.
+    let time = if want > w.ship.speed { std.f32.lerp(2.2, 1.7, below) } else { std.f32.lerp(3.6, 4.6, below) }
+    w.ship.speed += (want - w.ship.speed) * math.ease(time, dt)
+    w.ship.speed -= 9.8 * std.f32.sin(w.ship.pitch) * std.f32.lerp(0.42, 0.16, below) * dt
+    w.ship.speed = std.f32.clamp(w.ship.speed, 0.0, std.f32.lerp(15.0, 12.2, below))
+}
+
+fn turn(mut w: world.World, below: f32, last: bool, dt: f32) {
+    let grip = 0.055 + std.f32.lerp(0.25, 0.31, below) * std.f32.min(w.ship.speed / 7.5, 1.0)
+    let goal = w.ship.wheel / LOCK * grip
+    // In the last current she comes round by herself, until the wheel looks back out.
+    if last { goal = std.f32.clamp(math.near(std.f32.PI - w.ship.heading) * 0.45, -0.34, 0.34) }
+    w.ship.turning += (goal - w.ship.turning) * math.ease(if last { 1.2 } else { 0.42 }, dt)
+    // Along a flank of stone the bow falls off by itself.
+    let out = coast.aside(w.ship.pos, 34.0)
+    let near = std.f32.min(math.long(out), 1.0)
+    let shy: f32 = 0.0
+    if near > 0.0 && w.ship.pos.y < -7.0 { shy = std.f32.clamp(math.near(math.heading(out) - w.ship.heading), -1.0, 1.0) * near * 0.22 }
+    w.ship.heading = math.near(w.ship.heading + (w.ship.turning + shy) * dt)
+}
+
+/// Takes out of a movement what would carry her into stone, more and more as it comes near. She slides along it and is never stopped dead.
+fn past(w: world.World, moved: math.V) -> math.V {
+    let go = moved
+    // Wherever she is as low as the stone, also when the sea itself has sunk.
+    if w.ship.pos.y < -7.0 {
+        let out = coast.aside(w.ship.pos, 30.0)
+        let near = math.long(out)
+        if near > 0.0 { go = slide(go, math.mul(out, 1.0 / near), std.f32.min(near, 1.0)) }
+    }
+    // The feet of the hooks, at both sides of the strait.
+    if w.ship.pos.z < -2380.0 {
+        let x = w.ship.pos.x - pull.GATE.x
+        let near = std.f32.smoothstep(STRAIT - 60.0, STRAIT + 20.0, x.abs()) * std.f32.smoothstep(-2380.0, -2470.0, w.ship.pos.z)
+        go = slide(go, math.v(if x > 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0), near)
+    }
+    // A small boat alongside gives way, and she gives a little too.
+    go = math.add(go, boats.nudge(w))
+    // The lip of the dark. She lies at it and is not driven over it by her own sail.
+    if w.act.beat >= act.RISE {
+        let out = math.sub(w.ship.pos, coast.VOID)
+        out.y = 0.0
+        let far = std.f32.max(math.long(out), 1.0)
+        let near = if w.act.beat == act.CLOSING { 1.0 - std.f32.smoothstep(330.0, 430.0, far) } else { brink(w) }
+        if near > 0.0 {
+            let away = math.mul(out, 1.0 / far)
+            go = math.add(go, math.mul(away, std.f32.max(0.0 - math.dot(go, away), 0.0) * near))
+        }
+    }
+    go
+}
+
+/// How near she is to where the falling sea holds her for now, 0 to 1. It lets her come nearer the longer it lasts, and under the tips only at the very end.
+fn brink(w: world.World) -> f32 {
+    if w.act.beat < act.RISE { return 0.0 }
+    let least = if w.act.beat == act.RISE { 780.0 } else { 780.0 - 470.0 * std.f32.smoothstep(0.45, 1.0, w.act.part) }
+    1.0 - std.f32.smoothstep(least, least + 130.0, act.strait(w))
+}
+
+fn slide(go: math.V, out: math.V, near: f32) -> math.V {
+    let into = std.f32.max(0.0 - math.dot(go, out), 0.0)
+    math.add(go, math.mul(out, into * near + 5.0 * near * near))
+}
+
+/// How she lies: she has weight, so she lags behind the sea, overshoots a little, and leans into her turns.
+fn lie(mut w: world.World, below: f32, dt: f32) {
+    let r = rest(w)
+    let s = w.ship
+    let leap = s.leap
+    let climb = std.f32.atan2(0.0 - w.fold.sinking, std.f32.max(s.speed, 6.0))
+    let bent = std.f32.lerp(r.pitch, std.f32.clamp(climb, -0.45, 0.45), below)
+    // The bow goes under first, and comes out first.
+    if w.fold.down { bent -= 0.14 * std.f32.smoothstep(0.1, 0.6, w.fold.shut) * (1.0 - std.f32.smoothstep(10.0, 24.0, w.fold.depth)) }
+    bent += 0.30 * std.f32.smoothstep(0.55, 1.0, leap)
+    let wind = w.weather.wind / 9.0 * s.sail * 0.075 * std.f32.sin(weather.TOWARD - s.heading) * (1.0 - w.fold.shut)
+    let heel = r.heel + wind + s.turning * std.f32.lerp(0.62, 1.75, below)
+    // In the end the current rolls her as it takes her round.
+    if w.act.beat == act.CLOSING { heel += 0.16 * std.f32.sin(w.time * 0.9) * (1.0 - w.act.part) }
+
+    // Out of the sea she flies for a moment before it has her again.
+    let stiff = std.f32.lerp(9.0, 3.4, leap)
+    let slow = std.f32.lerp(4.4, 0.9, leap)
+    w.ship.vel.y += ((r.up - s.pos.y) * stiff - s.vel.y * slow) * dt
+    w.ship.pos.y += w.ship.vel.y * dt
+    w.ship.pitching += ((bent - s.pitch) * 6.5 - s.pitching * 2.9) * dt
+    w.ship.pitch += w.ship.pitching * dt
+    w.ship.heeling += ((heel - s.heel) * 6.0 - s.heeling * 3.2) * dt
+    w.ship.heel += w.ship.heeling * dt
+    w.ship.quat = math.lie(w.ship.heading, w.ship.pitch, w.ship.heel)
+
+    // A slam: the bow was out of the sea, and falls into it.
+    let clear = w.ship.pos.y + std.f32.sin(w.ship.pitch) * BOW - r.bow
+    let falls = (s.clear - clear) / dt
+    if w.fold.depth < 1.0 && s.clear > 0.0 && clear <= 0.0 && s.slam < 0.3 {
+        let hard = std.f32.clamp((falls - 1.6) / 4.5, 0.0, 1.0)
+        w.ship.slam = std.f32.max(s.slam, hard)
+        w.ship.speed *= 1.0 - 0.10 * hard
+        if hard > 0.35 { w.ship.shudder = std.f32.max(s.shudder, 0.4 * hard) }
+    }
+    w.ship.clear = clear
+}
+
+/// A blow against the hull: she shakes, the lights dip, and she loses way.
+pub fn blow(mut w: world.World, hard: f32) {
+    w.ship.shudder = std.f32.max(w.ship.shudder, hard)
+    w.ship.speed *= 1.0 - 0.65 * hard
+}
+
+/// A place on the ship, in the world.
+pub fn at(w: world.World, place: math.V) -> math.V { math.add(w.ship.pos, math.turn(w.ship.quat, place)) }
+
+/// Where the needle wants to point: at what is hunted, by day at the hunting water, and after the last hunt at nothing for a while, and then at the strait.
+fn bearing(w: world.World) -> f32 {
+    let beat = w.act.beat
+    let i = prey.target(w)
+    if i < prey.HUNTED && beat < act.QUIET { return math.near(math.heading(math.sub(w.prey.all[i].pos, w.ship.pos)) - w.ship.heading) }
+    if beat < act.QUIET {
+        let sway = 0.10 * std.f32.sin(w.time * 0.7) + 0.06 * std.f32.sin(w.time * 1.9)
+        return math.near(math.heading(math.sub(math.v(210.0, 0.0, -1250.0), w.ship.pos)) - w.ship.heading + sway)
+    }
+    let to = math.heading(math.sub(if beat >= act.RISE { coast.VOID } else { pull.GATE }, w.ship.pos)) - w.ship.heading
+    let lost = if beat == act.QUIET { 1.0 - std.f32.smoothstep(12.0, 46.0, w.act.since) } else { 0.0 }
+    let tremble = 0.035 * std.f32.sin(w.time * 11.0) * std.f32.smoothstep(0.4, 1.0, w.weather.dread)
+    math.near(to + lost * (2.1 * std.f32.sin(w.act.since * 0.37) + 1.1 * std.f32.sin(w.act.since * 0.91 + 2.0)) + tremble)
+}
+
+pub fn show(mut w: world.World) {
+    let dark = std.f32.max(clock.night(w), std.f32.max(std.f32.smoothstep(4.0, 30.0, w.fold.depth), w.weather.light_loss))
+    // A blow makes the lights dip and stutter.
+    let dip = 1.0 - w.ship.shudder * (0.55 + 0.35 * std.f32.sin(w.time * 47.0))
+    w.view.ship_pos = math.row(w.ship.pos)
+    w.view.ship_quat = math.turns(w.ship.quat)
+    w.view.ship_vel = math.row(w.ship.vel)
+    w.view.speed = w.ship.speed
+    w.view.heading = w.ship.heading
+    w.view.heel = w.ship.heel
+    w.view.pitch = w.ship.pitch
+    w.view.wheel = w.ship.wheel
+    w.view.rudder = w.ship.wheel / LOCK
+    w.view.sail = w.ship.sail
+    w.view.shudder = w.ship.shudder
+    w.view.slam = w.ship.slam
+    w.view.swim = w.ship.swim
+    w.view.wet = w.ship.wet
+    w.view.lamps = (0.45 + 0.55 * dark) * std.f32.max(dip, 0.1)
+    w.view.needle = w.ship.needle
+    w.view.slits = if w.act.beat == act.CLOSING { 1.0 - std.f32.smoothstep(0.62, 0.95, w.act.part) } else { 1.0 }
+}

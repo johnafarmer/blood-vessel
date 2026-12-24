@@ -1,0 +1,23 @@
+namespace math_tests
+
+priv fn same(a: math.V, b: math.V) -> bool { math.away(a, b) < 0.0001 }
+
+test "heading 0 looks along -Z and grows to starboard" {
+    assert same(math.way(0.0, 0.0), math.v(0.0, 0.0, -1.0))
+    assert same(math.way(std.f32.HALF_PI, 0.0), math.v(1.0, 0.0, 0.0))
+    assert (math.heading(math.way(0.7, 0.3)) - 0.7).abs() < 0.0001
+    assert (math.climb(math.way(0.7, 0.3)) - 0.3).abs() < 0.0001
+}
+
+test "what lies one way has its bow, its pitch and its heel there" {
+    let q = math.lie(0.8, 0.2, 0.0)
+    assert same(math.turn(q, math.v(0.0, 0.0, -1.0)), math.way(0.8, 0.2))
+    // Heeling to starboard puts the starboard side down.
+    assert math.turn(math.lie(0.0, 0.0, 0.3), math.v(1.0, 0.0, 0.0)).y < -0.2
+    assert same(math.turn(math.back(q), math.turn(q, math.v(1.0, 2.0, 3.0))), math.v(1.0, 2.0, 3.0))
+}
+
+test "half floats" {
+    assert math.halves(1.0, -2.0) == 0xC0003C00
+    assert math.halves(0.0, 0.5) == 0x38000000
+}

@@ -1,0 +1,113 @@
+// Everything there is, in the one block of memory the page lends, and the order things happen in a sixtieth of a second.
+// Every module has `start`, `step` and `show` over the whole world, keeps its own part of it, and fills its own part of the view.
+namespace world
+
+pub const STEP: f32 = 0.016666667
+
+@repr(C)
+pub struct World {
+    // These three come first, in this order: the page reads them where they lie.
+    pub view: view.View = view.View {}
+    pub places: [u32; 98304] = [0; 98304]
+    pub slopes: [u32; 98304] = [0; 98304]
+    pub time: f32 = 0.0
+    /// Seconds the page has told of that no step has used yet.
+    pub left: f32 = 0.0
+    pub seed: u32 = 0
+    /// Where the row of chances stands.
+    pub dice: u32 = 0
+    pub paused: bool = false
+    /// Somebody asked for less movement.
+    pub calm: bool = false
+    /// Held in a moment for a picture: beats do not end by themselves. Never in a game.
+    pub posed: bool = false
+    /// Width of the picture over its height.
+    pub aspect: f32 = 1.7777778
+    pub hands: hands.Hands = hands.Hands {}
+    pub act: act.Act = act.Act {}
+    pub clock: clock.Clock = clock.Clock {}
+    pub weather: weather.Weather = weather.Weather {}
+    pub coast: coast.Coast = coast.Coast {}
+    pub pull: pull.Pull = pull.Pull {}
+    pub sea: sea.Sea = sea.Sea {}
+    pub fold: fold.Fold = fold.Fold {}
+    pub ship: ship.Ship = ship.Ship {}
+    pub prey: prey.Shoal = prey.Shoal {}
+    pub trail: trail.Trail = trail.Trail {}
+    pub harpoon: harpoon.Guns = harpoon.Guns {}
+    pub boats: boats.Boats = boats.Boats {}
+    pub eye: eye.Eye = eye.Eye {}
+    pub say: say.Say = say.Say {}
+    pub cues: cues.Cues = cues.Cues {}
+    pub title: title.Title = title.Title {}
+}
+
+/// The memory is all zero before this.
+pub fn start(mut w: World, seed: u32) {
+    w.seed = seed
+    w.dice = seed ^ 2463534242
+    w.aspect = 1.7777778
+    act.start(mut w)
+    clock.start(mut w)
+    weather.start(mut w)
+    coast.start(mut w)
+    sea.start(mut w, STEP)
+    // One step of the sea, so the ship finds something to lie on.
+    sea.step(mut w, STEP)
+    fold.start(mut w)
+    ship.start(mut w)
+    prey.start(mut w)
+    trail.start(mut w)
+    harpoon.start(mut w)
+    boats.start(mut w)
+    eye.start(mut w)
+    say.start(mut w)
+    cues.start(mut w)
+}
+
+pub fn step(mut w: World, dt: f32) {
+    if w.title.on {
+        title.step(mut w, dt)
+        return
+    }
+    w.time += dt
+    hands.step(mut w, dt)
+    act.step(mut w, dt)
+    clock.step(mut w, dt)
+    weather.step(mut w, dt)
+    coast.step(mut w, dt)
+    pull.step(mut w, dt)
+    sea.step(mut w, dt)
+    fold.step(mut w, dt)
+    ship.step(mut w, dt)
+    prey.step(mut w, dt)
+    trail.step(mut w, dt)
+    harpoon.step(mut w, dt)
+    boats.step(mut w, dt)
+    eye.step(mut w, dt)
+    say.step(mut w, dt)
+    cues.step(mut w, dt)
+}
+
+/// Fills the view block and the sea's tiles. Once a frame, after its steps.
+pub fn show(mut w: World, dt: f32) {
+    w.view.time = w.time
+    w.view.dt = dt
+    w.view.seed = w.seed.to_f32()
+    w.view.calm = math.yes(w.calm)
+    act.show(mut w)
+    clock.show(mut w)
+    weather.show(mut w)
+    coast.show(mut w)
+    sea.show(mut w)
+    fold.show(mut w)
+    ship.show(mut w)
+    prey.show(mut w)
+    trail.show(mut w)
+    harpoon.show(mut w)
+    boats.show(mut w)
+    eye.show(mut w)
+    say.show(mut w)
+    cues.show(mut w)
+    title.show(mut w)
+}

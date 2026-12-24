@@ -1,0 +1,217 @@
+// The look belongs to the hand. Each test hands the world to a function of its own, because it is large.
+namespace eye_tests
+
+@inline(never)
+priv fn begun(seed: u32) -> Vec<world.World> {
+    let room = Vec.with_capacity<world.World>(1)
+    room.push(world.World {})
+    world.start(mut room[0], seed)
+    room
+}
+
+priv fn go(mut w: world.World, seconds: f32) { for _ in 0..(seconds * 60.0).to_u64() { world.step(mut w, world.STEP) } }
+
+/// Puts her sealed at a depth in the middle of the act.
+priv fn below(mut w: world.World, depth: f32) {
+    fold.settle(mut w, 1.0, depth)
+    ship.place(mut w, 0.0, -900.0, 0.0)
+    act.enter(mut w, act.SCHOOL)
+    eye.settle(mut w)
+}
+
+priv fn stays(mut w: world.World) {
+    hands.look(mut w.hands, 0.7, -0.5)
+    go(mut w, 1.0)
+    let yaw = w.eye.yaw
+    let pitch = w.eye.pitch
+    assert (yaw - 0.7).abs() < 0.001
+    assert (pitch + 0.5).abs() < 0.001
+    hands.key(mut w.hands, hands.STARBOARD, true)
+    hands.key(mut w.hands, hands.LESS, true)
+    go(mut w, 5.0)
+    hands.key(mut w.hands, hands.STARBOARD, false)
+    hands.lean(mut w.hands, -0.6, 0.8)
+    go(mut w, 5.0)
+    assert (w.eye.yaw - yaw).abs() < 0.0001
+    assert (w.eye.pitch - pitch).abs() < 0.0001
+}
+
+test "steering and trimming leave the look where the hand put it, on deck and sealed" {
+    let room = begun(7)
+    stays(mut room[0])
+    let deep = begun(7)
+    below(mut deep[0], 40.0)
+    stays(mut deep[0])
+    assert deep[0].time > 0.0
+}
+
+priv fn folds(mut w: world.World) {
+    hands.look(mut w.hands, 1.4, -1.0)
+    go(mut w, 1.0)
+    let place = math.turn(math.back(w.ship.quat), math.sub(w.eye.pos, w.ship.pos))
+    hands.key(mut w.hands, hands.DOWN, true)
+    go(mut w, 0.1)
+    hands.key(mut w.hands, hands.DOWN, false)
+    for _ in 0..600 {
+        world.step(mut w, world.STEP)
+        assert (w.eye.yaw - 1.4).abs() < 0.001
+        assert (w.eye.pitch + 1.0).abs() < 0.001
+        assert math.away(math.turn(math.back(w.ship.quat), math.sub(w.eye.pos, w.ship.pos)), place) < 0.01
+    }
+    assert fold.sealed(w)
+}
+
+test "folding moves neither the look nor the one who looks" {
+    let room = begun(7)
+    folds(mut room[0])
+    assert room[0].time > 0.0
+}
+
+/// How far the eye at the wheel is from the middle of the wheel, and from the glass of the compass, over all of its looks. It has to stay in under the ribs, too.
+priv fn clears(mut w: world.World) {
+    for i in 0..=48 {
+        for k in 0..=40 {
+            w.eye.yaw = -1.92 + 0.08 * i.to_f32()
+            w.eye.pitch = -1.0 + 2.15 * k.to_f32() / 40.0
+            eye.settle(mut w)
+            let p = math.turn(math.back(w.ship.quat), math.sub(w.eye.pos, w.ship.pos))
+            // The wheel is a disc of 1.1 with its handles, standing across her at 14.
+            let off = std.f32.max(std.f32.hypot(p.x, p.y - 6.35) - 1.1, 0.0)
+            assert std.f32.hypot(off, p.z - 14.0) > 0.45
+            assert math.away(p, math.v(0.0, 7.13, 14.14)) > 0.7
+            // The skin of the window lies from 4.7 out at the rail, and its ridge 12 up.
+            assert p.x.abs() < 3.8
+            assert p.y < 11.0
+            assert p.z > 10.5
+            assert p.z < 15.1
+        }
+    }
+}
+
+test "wherever it looks, the eye keeps clear of the wheel, the compass and the ribs" {
+    let room = begun(7)
+    below(mut room[0], 40.0)
+    clears(mut room[0])
+    assert room[0].time >= 0.0
+}
+
+/// A second into the rise, with a hand on the view, at the wheel or outside.
+priv fn rises(mut w: world.World, outside: bool) {
+    w.calm = true
+    ship.place(mut w, 80.0, -1500.0, 0.0)
+    act.enter(mut w, act.PASSAGE)
+    w.clock.hour = act.LIGHT + 0.001
+    if outside {
+        hands.key(mut w.hands, hands.SWAP, true)
+        go(mut w, 1.5)
+    }
+    hands.key(mut w.hands, hands.LOOK, true)
+    hands.look(mut w.hands, 0.9, 0.1)
+    go(mut w, 1.0)
+    assert w.act.beat == act.RISE
+}
+
+/// Which way the look goes, from where the ship heads, or from where the eye outside follows her.
+priv fn turned(w: world.World, outside: bool) -> [f32; 2] {
+    if !outside { return [w.eye.yaw, w.eye.pitch] }
+    let to = eye.ahead(w)
+    [math.near(math.heading(to) - w.eye.trails), math.climb(to)]
+}
+
+priv fn same(a: [f32; 2], b: [f32; 2]) -> bool { math.near(a[0] - b[0]).abs() < 0.001 && (a[1] - b[1]).abs() < 0.001 }
+
+priv fn holds(mut w: world.World, outside: bool) {
+    rises(mut w, outside)
+    let was = turned(w, outside)
+    // The coast needs 25 seconds, and its boats a while after that.
+    for i in 0..2400 {
+        world.step(mut w, world.STEP)
+        assert same(turned(w, outside), was)
+        if i == 1700 { assert w.act.beat == act.RESCUE }
+    }
+}
+
+test "nothing turns a view that a hand is on, not even the rising coast" {
+    let wheel = begun(7)
+    holds(mut wheel[0], false)
+    let out = begun(7)
+    holds(mut out[0], true)
+    assert out[0].time > 0.0
+}
+
+priv fn waits(mut w: world.World) {
+    rises(mut w, false)
+    let was = turned(w, false)
+    hands.key(mut w.hands, hands.LOOK, false)
+    go(mut w, 2.4)
+    assert same(turned(w, false), was)
+    // Then the coast has it, softly.
+    let last = w.eye.yaw
+    for _ in 0..420 {
+        world.step(mut w, world.STEP)
+        assert (w.eye.yaw - last).abs() < 0.012
+        last = w.eye.yaw
+    }
+    assert w.eye.yaw.abs() < 0.2
+    // And a hand has it back in the same step, from what is seen.
+    let up = math.climb(eye.ahead(w))
+    hands.key(mut w.hands, hands.LOOK, true)
+    world.step(mut w, world.STEP)
+    assert (math.climb(eye.ahead(w)) - up).abs() < 0.004
+    let mine = turned(w, false)
+    go(mut w, 3.0)
+    assert same(turned(w, false), mine)
+}
+
+test "the coast draws the look only once the hand has been off it for a while" {
+    let room = begun(7)
+    waits(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn half(mut w: world.World) {
+    w.fold.shut = 0.0
+    hands.lean(mut w.hands, 0.5, 0.0)
+    go(mut w, 2.0)
+    let some = w.ship.wheel
+    hands.key(mut w.hands, hands.STARBOARD, true)
+    go(mut w, 2.0)
+    // Both together are no more than the whole wheel.
+    assert (some * 2.0 - w.ship.wheel).abs() < 0.01
+    hands.lean(mut w.hands, -9.0, 0.0)
+    world.step(mut w, world.STEP)
+    assert w.hands.steer == 0.0
+    hands.key(mut w.hands, hands.STARBOARD, false)
+    world.step(mut w, world.STEP)
+    assert w.hands.steer == -1.0
+}
+
+test "half a stick is half the wheel, and it adds to the keys" {
+    let room = begun(7)
+    half(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn teaches(mut w: world.World) {
+    go(mut w, 4.5)
+    assert w.say.line == 1
+    hands.lean(mut w.hands, 0.4, 0.0)
+    go(mut w, 3.0)
+    assert w.say.line == 11
+    // A trembling hand has not looked around yet.
+    hands.look(mut w.hands, 0.01, 0.01)
+    go(mut w, 3.0)
+    assert w.say.line == 11
+    hands.look(mut w.hands, 0.1, 0.0)
+    go(mut w, 3.0)
+    assert w.say.line == 2
+    hands.lean(mut w.hands, 0.0, 0.4)
+    go(mut w, 3.0)
+    assert w.say.line == 3
+}
+
+test "the morning teaches steering, looking, sailing and the view from outside, in that order" {
+    let room = begun(7)
+    teaches(mut room[0])
+    assert room[0].time > 0.0
+}

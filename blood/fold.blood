@@ -1,0 +1,101 @@
+// The ship folds shut and goes down, and comes up and opens. 0 open to 1 sealed in about four and a half seconds. Below, the hands sink and lift her, and
+// she keeps the depth they leave her at.
+namespace fold
+
+const TIME: f32 = 4.5
+const CRUISE: f32 = 30.0
+const LEAST: f32 = 9.0
+const MOST: f32 = 130.0
+/// Meters a second down and up.
+const SINKS: f32 = 9.5
+const LIFTS: f32 = 9.0
+
+@repr(C) @derive(Copy)
+pub struct Fold {
+    /// 0 open to 1 sealed.
+    pub shut: f32 = 0.0
+    /// Whether she is on her way down or below.
+    pub down: bool = false
+    /// How far the waterline is under the sea, and how fast that grows.
+    pub depth: f32 = 0.0
+    pub sinking: f32 = 0.0
+    /// The depth she finds by herself after a dive, 0 once the hands have taken over.
+    seek: f32 = 0.0
+    /// Seconds the way up was held.
+    held: f32 = 0.0
+}
+
+pub fn start(mut _w: world.World) {}
+
+pub fn sealed(w: world.World) -> bool { w.fold.shut >= 0.999 }
+
+/// Puts her at a depth, shut or open, at once.
+pub fn settle(mut w: world.World, shut: f32, depth: f32) {
+    w.fold.shut = shut
+    w.fold.down = shut > 0.0
+    w.fold.depth = depth
+    w.fold.seek = 0.0
+    w.fold.sinking = 0.0
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    // In the end the ribs close by themselves, on the surface.
+    let last = w.act.beat == act.CLOSING
+    // The rising coast lifts the sea and whatever is in it, so nobody is below when it comes.
+    let lifted = w.act.beat == act.RISE && w.act.since > 1.0
+    let go = math.yes(w.hands.down) - math.yes(w.hands.up)
+    w.fold.held = if go < 0.0 { w.fold.held + dt } else { 0.0 }
+    if last {
+        w.fold.down = w.act.part > 0.42 || w.fold.depth > 4.0
+    } else if lifted {
+        w.fold.down = false
+    } else {
+        if w.hands.dive && !w.fold.down {
+            w.fold.down = true
+            w.fold.seek = CRUISE
+        }
+        if w.fold.down && sealed(w) && w.fold.held > 0.3 && w.fold.depth < LEAST + 6.0 { w.fold.down = false }
+    }
+    // She opens once her deck is out of the blood.
+    let shutting = w.fold.down || w.fold.depth > 1.5
+    let time: f32 = if last { 7.0 } else { TIME }
+    if !w.posed { w.fold.shut = math.toward(w.fold.shut, math.yes(shutting), dt / time) }
+
+    let run = if last || lifted || !w.fold.down {
+        // Up and out, with way on.
+        0.0 - std.f32.min(2.0 + w.fold.depth * 0.9, if last { 14.0 } else { 9.5 })
+    } else {
+        below(w, go)
+    }
+    if go != 0.0 && sealed(w) { w.fold.seek = 0.0 }
+    if w.posed && w.fold.depth < 1.0 { run = 0.0 }
+    let quick: f32 = if go != 0.0 { 0.40 } else { 0.75 }
+    w.fold.sinking += (run - w.fold.sinking) * math.ease(quick, dt)
+    w.fold.depth += w.fold.sinking * dt
+    if w.fold.depth <= 0.0 {
+        // She comes through the surface with what is left of her way up.
+        if w.fold.sinking < -3.0 { w.ship.leap = 1.0 }
+        w.fold.depth = 0.0
+        w.fold.sinking = 0.0
+    }
+}
+
+/// How fast she should sink now.
+fn below(w: world.World, go: f32) -> f32 {
+    let f = w.fold
+    let run = if go > 0.0 { SINKS } else if go < 0.0 { 0.0 - LIFTS } else { 0.0 }
+    if f.seek > 0.0 && (go == 0.0 || !sealed(w)) { run = std.f32.clamp((f.seek - f.depth) * 0.55, -8.0, 8.5) * std.f32.smoothstep(0.35, 1.0, f.shut) }
+    if !sealed(w) { return std.f32.max(run, 0.0) }
+    // Soft ends: not above the least depth while she is shut, not under the most, and never into the stone.
+    let floor = std.f32.min(MOST, -9.0 - coast.ground(w.ship.pos.x, w.ship.pos.z))
+    let least = (LEAST - f.depth) * 0.8
+    let most = (std.f32.max(floor, LEAST) - f.depth) * 0.8
+    let hi = std.f32.clamp(most, -10.0, 40.0)
+    std.f32.clamp(run, std.f32.min(least, hi), hi)
+}
+
+pub fn show(mut w: world.World) {
+    w.view.fold = w.fold.shut
+    w.view.sealed = math.yes(sealed(w))
+    w.view.depth = w.fold.depth
+}

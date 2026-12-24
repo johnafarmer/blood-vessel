@@ -1,0 +1,5 @@
+Package {
+    name: "blood_vessel"
+    toolchain: "0.0.21"
+    ffi: Ffi { symbols: ["ocean_*"] }
+}

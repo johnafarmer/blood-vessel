@@ -1,0 +1,486 @@
+// What swims, and how it thinks. The first four places are hunted, the rest are far and tiny. A hunted one roams, notices the ship, bolts in curves, tires
+// and roams again. It never leaves for good: one that was lost swims by the ship again, and draws its trail from there.
+namespace prey
+
+pub const HUNTED: u64 = 4
+pub const ALL: u64 = 16
+/// The place of the big one, from dusk until it is taken.
+pub const BIG: u64 = 3
+/// Hits each kind takes, and meters across.
+const HITS: [u32; 5] = [0, 1, 2, 5, 99]
+const ACROSS: [f32; 5] = [0.0, 3.0, 7.0, 20.0, 0.8]
+/// Meters a second when it roams, when it bolts and when it is spent.
+const EASY: [f32; 5] = [0.0, 5.0, 6.0, 7.5, 4.5]
+const BOLTS: [f32; 5] = [0.0, 8.0, 17.0, 14.0, 4.5]
+const SPENT: [f32; 5] = [0.0, 3.2, 4.4, 5.0, 4.5]
+/// Seconds it can bolt, how near the ship may come, and how fast it turns.
+const BREATH: [f32; 5] = [1.0, 3.0, 7.5, 8.0, 1.0]
+const SHY: [f32; 5] = [0.0, 30.0, 66.0, 44.0, 0.0]
+const NIMBLE: [f32; 5] = [0.0, 0.8, 1.0, 0.62, 0.7]
+/// Seconds without a hit after which it begins to make it easier, and after which it is as easy as it gets.
+const DRY: f32 = 240.0
+const DRIEST: f32 = 300.0
+/// Seconds the light takes to run into the pearl, and the pearl to come aboard.
+const DYING: f32 = 3.4
+
+const ROAM: u32 = 0
+/// Swims by the ship, close and quick, and on ahead of her.
+const PASS: u32 = 1
+const NOTICE: u32 = 2
+const BOLT: u32 = 3
+const TIRE: u32 = 4
+/// Far ahead and lost: swims back to the ship, and leads on from there.
+const BACK: u32 = 5
+
+@repr(C) @derive(Copy)
+pub struct Fish {
+    /// 0 none, 1 small, 2 middling, 3 the big one, 4 far and tiny.
+    pub kind: u32 = 0
+    pub pos: math.V = math.V {}
+    pub heading: f32 = 0.0
+    climb: f32 = 0.0
+    bank: f32 = 0.0
+    pub speed: f32 = 0.0
+    beat: f32 = 0.0
+    pub jaw: f32 = 0.0
+    hurt: f32 = 0.0
+    pub open: f32 = 0.0
+    pub dying: f32 = 0.0
+    pub hits: u32 = 0
+    /// Where it stands in its own rhythm.
+    phase: f32 = 0.0
+    /// A shot fired now would reach it, 0 to 1.
+    pub glint: f32 = 0.0
+}
+
+/// What a hunted one has in mind.
+@repr(C) @derive(Copy)
+pub struct Mind {
+    pub mood: u32 = 0
+    /// Seconds in this mood.
+    since: f32 = 0.0
+    /// 1 rested to 0 spent.
+    breath: f32 = 0.0
+    /// -1 or 1: the side it breaks out to.
+    side: f32 = 0.0
+    /// How deep it likes to be.
+    deep: f32 = 0.0
+    /// Where it is in its S, in radians.
+    sway: f32 = 0.0
+    /// Seconds it led a ship that had come down to it.
+    led: f32 = 0.0
+    /// It is not hunted any more, and swims off into the dark.
+    leaving: bool = false
+    /// It was hit before the night and stays far off until then.
+    wary: bool = false
+}
+
+@repr(C)
+pub struct Shoal {
+    pub all: [Fish; 16] = [Fish {}; 16]
+    pub minds: [Mind; 4] = [Mind {}; 4]
+    /// The big one's night.
+    pub fight: fight.Fight = fight.Fight {}
+    /// Seconds of hunting since the last hit.
+    pub dry: f32 = 0.0
+    followed: u64 = 0
+}
+
+pub fn start(mut w: world.World) {
+    w.prey.followed = HUNTED
+    for i in HUNTED..ALL { tiny(mut w, i, 60.0) }
+}
+
+/// Puts one somewhere.
+pub fn put(mut w: world.World, i: u64, kind: u32, pos: math.V, heading: f32) {
+    let k = kind.to_u64()
+    w.prey.all[i] = Fish { kind, pos, heading, speed: EASY[k], phase: math.chance(mut w.dice) * 20.0 }
+    if i < HUNTED { w.prey.minds[i] = Mind { breath: 1.0, side: if i % 2 == 0 { 1.0 } else { -1.0 }, deep: pos.y } }
+}
+
+/// A tiny one somewhere around the ship, no nearer than `from`.
+fn tiny(mut w: world.World, i: u64, from: f32) {
+    let a = math.chance(mut w.dice) * std.f32.TAU
+    let far = from + math.chance(mut w.dice) * 120.0
+    let deep = -22.0 - math.chance(mut w.dice) * 60.0
+    let spot = math.add(w.ship.pos, math.mul(math.way(a, 0.0), far))
+    put(mut w, i, 4, math.v(spot.x, deep, spot.z), a + 1.8)
+}
+
+/// What a beat brings. Whatever is left of the last one swims off, and what is dying goes on dying: its pearl still comes aboard.
+pub fn release(mut w: world.World, beat: u32) {
+    if beat == act.NIGHT && w.prey.all[BIG].kind == 3 {
+        w.prey.minds[BIG].wary = false
+        fight.begin(mut w)
+        trail.redraw(mut w)
+        w.prey.dry = 0.0
+        return
+    }
+    for i in 0..HUNTED { if w.prey.all[i].dying == 0.0 { w.prey.minds[i].leaving = true } }
+    w.prey.dry = 0.0
+    trail.redraw(mut w)
+    if beat == act.FIRST { comes(mut w, 0, 1, 1.0, -70.0, 26.0, -26.0) }
+    if beat == act.SCHOOL {
+        // Three come out of the dark astern, sweep by on both sides, and are gone ahead.
+        comes(mut w, 1, 2, -1.0, -120.0, 34.0, -32.0)
+        comes(mut w, 2, 2, 1.0, -135.0, 40.0, -47.0)
+        comes(mut w, 0, 2, 1.0, -160.0, 24.0, -62.0)
+    }
+    if beat == act.DUSK || (beat == act.NIGHT && w.act.taken[3] == 0) { looms(mut w, if beat == act.DUSK { 330.0 } else { 150.0 }) }
+    if beat == act.NIGHT { fight.begin(mut w) }
+}
+
+/// One comes from astern at a side of the ship: how far ahead of her it begins, how far out, and how deep it will roam.
+fn comes(mut w: world.World, i: u64, kind: u32, side: f32, ahead: f32, out: f32, deep: f32) {
+    let h = w.ship.heading
+    let spot = math.add(w.ship.pos, math.add(math.mul(math.way(h, 0.0), ahead), math.mul(math.way(h + std.f32.HALF_PI, 0.0), side * out * 1.6)))
+    put(mut w, i, kind, math.v(spot.x, std.f32.min(w.ship.pos.y - 5.0, -6.0), spot.z), h)
+    w.prey.minds[i].mood = PASS
+    w.prey.minds[i].side = side
+    w.prey.minds[i].deep = deep
+    w.prey.all[i].speed = 20.0
+    trail.behind(mut w, i)
+}
+
+/// The big one is there, a glow far ahead, with its way back to the ship already laid.
+fn looms(mut w: world.World, far: f32) {
+    // Ahead of her, but toward the middle of the hunting water when she is at its edge.
+    let home = math.heading(math.sub(math.v(0.0, 0.0, -600.0), w.ship.pos))
+    let off = std.f32.smoothstep(250.0, 650.0, std.f32.hypot(w.ship.pos.x, w.ship.pos.z + 600.0))
+    let h = w.ship.heading + math.near(home - w.ship.heading) * off
+    let spot = math.add(w.ship.pos, math.mul(math.way(h, 0.0), far))
+    put(mut w, BIG, 3, math.v(spot.x, if w.act.beat == act.DUSK { -9.0 } else { -24.0 }, spot.z), h)
+    trail.settle(mut w, BIG)
+}
+
+/// Whether one can be hunted now.
+pub fn alive(w: world.World, i: u64) -> bool {
+    let f = w.prey.all[i]
+    i < HUNTED && f.kind != 0 && f.dying == 0.0 && !w.prey.minds[i].leaving
+}
+
+/// The one to follow, or `HUNTED` for none. It stays the same until another is much nearer.
+pub fn target(w: world.World) -> u64 { w.prey.followed }
+
+fn follow(mut w: world.World) {
+    let best = HUNTED
+    let near: f32 = 1000000.0
+    for i in 0..HUNTED {
+        if !alive(w, i) { continue }
+        let far = math.away(w.prey.all[i].pos, w.ship.pos)
+        if i == w.prey.followed { far -= 45.0 }
+        if far < near {
+            near = far
+            best = i
+        }
+    }
+    w.prey.followed = best
+}
+
+/// How much easier the hunt has become, 0 to 1.
+pub fn mercy(w: world.World) -> f32 { std.f32.smoothstep(DRY, DRIEST, w.prey.dry) }
+
+/// A harpoon went in. It hurts, it is felt, and it counts, whenever that is.
+pub fn strike(mut w: world.World, i: u64) {
+    let f = w.prey.all[i]
+    let m = w.prey.minds[i]
+    // At night the big one answers for itself, and what does not reach its pearl counts only twice.
+    let night = f.kind == 3 && w.act.beat == act.NIGHT
+    if night {
+        if fight.struck(mut w) { f.hits += 1 }
+        f.speed = w.prey.all[i].speed
+        f.open = 0.0
+    } else {
+        f.hits += 1
+    }
+    f.hurt = 1.0
+    m.breath = 1.0
+    m.since = 0.0
+    m.side = 0.0 - m.side
+    m.mood = BOLT
+    if f.kind == 3 && !night {
+        f.speed = 26.0
+        m.wary = true
+    }
+    if f.hits >= HITS[f.kind.to_u64()] && f.dying == 0.0 { f.dying = 0.001 }
+    w.prey.all[i] = f
+    w.prey.minds[i] = m
+    // Somebody who needed it made easier once does not start all over.
+    w.prey.dry = if w.prey.dry > DRY { 150.0 } else { 0.0 }
+    // The others near it scatter.
+    for k in 0..HUNTED {
+        if k == i || !alive(w, k) || math.away(w.prey.all[k].pos, f.pos) > 90.0 { continue }
+        w.prey.minds[k].mood = BOLT
+        w.prey.minds[k].since = 0.0
+        w.prey.minds[k].side = if k % 2 == 0 { 1.0 } else { -1.0 }
+    }
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    if act.hunting(w) { w.prey.dry += dt }
+    follow(mut w)
+    for i in 0..ALL {
+        if w.prey.all[i].kind == 0 { continue }
+        if i < HUNTED && w.posed {
+            // For a picture it keeps its place beside the ship.
+            w.prey.all[i].pos = math.add(w.prey.all[i].pos, math.mul(w.ship.vel, dt))
+            w.prey.all[i].beat += dt * 2.2
+            continue
+        }
+        if i >= HUNTED {
+            wander(mut w, i, dt)
+            swim(mut w.prey.all[i], dt)
+            continue
+        }
+        if w.prey.all[i].dying > 0.0 {
+            die(mut w, i, dt)
+        } else if i == BIG && w.act.beat == act.NIGHT && !w.prey.minds[i].leaving {
+            fight.step(mut w, dt)
+            continue
+        } else {
+            hunted(mut w, i, dt)
+        }
+        swim(mut w.prey.all[i], dt)
+    }
+}
+
+/// The light runs out of it into the pearl, and the pearl is drawn in along the line and comes aboard.
+fn die(mut w: world.World, i: u64, dt: f32) {
+    let f = w.prey.all[i]
+    f.dying += dt / DYING
+    steer(mut f, f.heading, f.pos.y - 3.0, 0.8, 0.2, dt)
+    f.open += (1.0 - f.open) * math.ease(0.25, dt)
+    f.jaw += (0.25 - f.jaw) * math.ease(0.5, dt)
+    f.glint = 0.0
+    let drawn = std.f32.smoothstep(0.45, 1.0, f.dying)
+    f.pos = math.mix(f.pos, ship.at(w, math.v(0.0, 5.0, -2.0)), drawn * drawn * std.f32.min(dt * 9.0, 1.0))
+    let done = f.dying >= 1.0
+    if done { f = Fish {} }
+    let kind = w.prey.all[i].kind
+    w.prey.all[i] = f
+    if done { act.pearl(mut w, kind) }
+}
+
+/// Turns one toward a heading and a depth, no faster than it can.
+fn steer(mut f: Fish, heading: f32, deep: f32, speed: f32, nimble: f32, dt: f32) {
+    let turn = std.f32.clamp(math.near(heading - f.heading) * 1.6, -1.0, 1.0) * nimble
+    f.bank += (turn * 0.9 - f.bank) * math.ease(0.45, dt)
+    f.heading = math.near(f.heading + (turn * 0.5 + f.bank / 0.9 * 0.5) * dt)
+    let climb = std.f32.clamp((deep - f.pos.y) * 0.07, -0.6, 0.6)
+    f.climb += (climb - f.climb) * math.ease(0.7, dt)
+    f.speed += (speed - f.speed) * math.ease(if speed > f.speed { 0.6 } else { 1.4 }, dt)
+}
+
+fn swim(mut f: Fish, dt: f32) {
+    f.pos = math.add(f.pos, math.mul(math.way(f.heading, f.climb), f.speed * dt))
+    flap(mut f, dt)
+}
+
+/// What goes on in it wherever it is.
+pub fn flap(mut f: Fish, dt: f32) {
+    f.beat += dt * (1.2 + f.speed * 0.32) * (if f.kind == 3 { 0.45 } else { 1.0 })
+    if f.beat > std.f32.TAU * 100.0 { f.beat -= std.f32.TAU * 100.0 }
+    f.hurt = std.f32.max(f.hurt - dt / 0.9, 0.0)
+    f.phase += dt
+}
+
+fn become(mut m: Mind, mood: u32) {
+    m.mood = mood
+    m.since = 0.0
+}
+
+/// Where one is seen from the ship: how far to starboard, and how far ahead.
+pub fn seen(w: world.World, p: math.V) -> [f32; 2] {
+    let to = math.sub(p, w.ship.pos)
+    [math.dot(to, math.way(w.ship.heading + std.f32.HALF_PI, 0.0)), math.dot(to, math.way(w.ship.heading, 0.0))]
+}
+
+fn hunted(mut w: world.World, i: u64, dt: f32) {
+    let f = w.prey.all[i]
+    let m = w.prey.minds[i]
+    let k = f.kind.to_u64()
+    let to = math.sub(w.ship.pos, f.pos)
+    let far = math.long(to)
+    let ease = mercy(w)
+    let deck = std.f32.min(w.ship.pos.y, -7.0 + 2.0 * ease)
+    m.since += dt
+    if w.fold.depth > 14.0 { m.led += dt }
+    let go = Aim { heading: f.heading, deep: m.deep, speed: EASY[k], jaw: 0.0, open: 0.0, nimble: NIMBLE[k] }
+    if m.leaving {
+        go.heading = math.heading(to) + std.f32.PI + m.side * 0.5
+        go.speed = 13.0
+        go.deep = m.deep - 20.0
+        if far > 210.0 || m.since > 40.0 { f.kind = 0 }
+    } else if f.kind == 3 && w.act.beat == act.DUSK {
+        go = fight.leads(w, f, m, far)
+    } else {
+        think(mut w, f, mut m, i, far, ease)
+        go = moves(w, f, m, far, to, ease, deck)
+    }
+    w.prey.all[i] = f
+    w.prey.minds[i] = m
+    lead(mut w, i, go, dt)
+}
+
+/// The big one goes where it wants to, and swims there.
+pub fn guide(mut w: world.World, i: u64, go: Aim, dt: f32) {
+    lead(mut w, i, go, dt)
+    swim(mut w.prey.all[i], dt)
+}
+
+/// Turns one to what it wants, kept to the hunting water and off the stone.
+fn lead(mut w: world.World, i: u64, want: Aim, dt: f32) {
+    let f = w.prey.all[i]
+    let go = want
+    let mood = w.prey.minds[i].mood
+    w.prey.minds[i].sway += (0.12 + f.speed * 0.045) * dt
+    let far = math.away(f.pos, w.ship.pos)
+    // A fight goes where the ship goes.
+    let middle: f32 = if f.kind == 3 { -600.0 } else { -1050.0 }
+    let edge: f32 = if f.kind == 3 { 380.0 } else { 800.0 }
+    let home = std.f32.hypot(f.pos.x, f.pos.z - middle)
+    let free = f.kind == 3 && w.act.beat == act.NIGHT
+    if home > edge && far < 380.0 && !free && mood != PASS && mood != BACK { go.heading = turned(go.heading, math.heading(math.v(0.0 - f.pos.x, 0.0, middle - f.pos.z)), std.f32.smoothstep(edge, edge + 260.0, home) * 0.85) }
+    if f.kind == 3 && w.act.beat == act.DUSK {
+        // Homeward, but never past the ship.
+        let away = math.heading(math.sub(f.pos, w.ship.pos))
+        let most: f32 = if far < 230.0 { 0.55 } else { 1.4 }
+        if far < 400.0 { go.heading = away + std.f32.clamp(math.near(go.heading - away), 0.0 - most, most) }
+    }
+    let slip = coast.aside(f.pos, 24.0)
+    let near = std.f32.min(math.long(slip), 1.0)
+    if near > 0.0 {
+        go.heading = turned(go.heading, math.heading(slip), near * 0.7)
+        f.pos = math.add(f.pos, math.mul(slip, 7.0 * dt))
+    }
+    let floor = coast.ground(f.pos.x, f.pos.z) + 9.0
+    // Nothing but a leap goes higher than just under the surface.
+    let top: f32 = if go.deep > 0.0 { 40.0 } else { -4.0 }
+    steer(mut f, go.heading, std.f32.clamp(go.deep, std.f32.min(std.f32.max(floor, -115.0), -6.0), top), go.speed, go.nimble, dt)
+    f.jaw += (go.jaw - f.jaw) * math.ease(0.35, dt)
+    f.open += (go.open - f.open) * math.ease(if go.open < f.open { 0.2 } else { 0.45 }, dt)
+    w.prey.all[i] = f
+}
+
+/// What one wants to do now.
+@derive(Copy)
+pub struct Aim { pub heading: f32, pub deep: f32, pub speed: f32, pub jaw: f32, pub open: f32, pub nimble: f32 }
+
+/// From one heading toward another, the short way.
+fn turned(from: f32, to: f32, much: f32) -> f32 { from + math.near(to - from) * much }
+
+/// Goes from one mood to the next.
+fn think(mut w: world.World, f: Fish, mut m: Mind, i: u64, far: f32, ease: f32) {
+    let k = f.kind.to_u64()
+    let shy = SHY[k] * (1.0 - 0.75 * ease)
+    if m.mood == ROAM {
+        // Out of sight, and its trail nowhere near her: it comes by again.
+        if far > 270.0 || (far > 120.0 && trail.away(w, i) > 85.0 && m.since > 6.0) {
+            let at = seen(w, f.pos)
+            m.side = if at[0] > 0.0 { 1.0 } else { -1.0 }
+            become(mut m, if at[1] > 40.0 { BACK } else { PASS })
+        } else if far < shy && m.since > 1.0 {
+            become(mut m, NOTICE)
+        }
+    } else if m.mood == PASS {
+        if (seen(w, f.pos)[1] > 88.0 && m.since > 2.0) || m.since > 45.0 { become(mut m, ROAM) }
+    } else if m.mood == BACK {
+        if far < 72.0 || m.since > 40.0 { become(mut m, ROAM) }
+        if far > 90.0 && seen(w, f.pos)[1] < -20.0 { become(mut m, PASS) }
+    } else if m.mood == NOTICE {
+        if m.since > 0.55 {
+            m.side = 0.0 - m.side
+            become(mut m, BOLT)
+        }
+    } else if m.mood == BOLT {
+        m.breath -= world.STEP / (BREATH[k] * (1.0 - 0.5 * ease))
+        if m.breath <= 0.0 || far > 165.0 { become(mut m, TIRE) }
+    } else if m.mood == TIRE {
+        m.breath = std.f32.min(m.breath + world.STEP / 6.0, 1.0)
+        if m.breath >= 1.0 { become(mut m, ROAM) }
+    }
+}
+
+/// How it moves in its mood.
+fn moves(w: world.World, f: Fish, m: Mind, far: f32, to: math.V, ease: f32, deck: f32) -> Aim {
+    let k = f.kind.to_u64()
+    let away = math.heading(to) + std.f32.PI
+    // Wide curves from side to side, and slower ones up and down, so that what it leaves behind is an S from wherever it is seen.
+    let sway = std.f32.sin(m.sway)
+    let deep = std.f32.lerp(m.deep + 11.0 * std.f32.sin(m.sway * 0.5 + 0.8), deck, ease)
+    // Near a ship that is down there with it, it keeps level with her bow or over it, in the open part of the window.
+    if w.fold.depth > 12.0 { deep = std.f32.lerp(std.f32.max(deep, w.ship.pos.y + 9.0 + 5.0 * std.f32.sin(m.sway * 0.5 + 0.8)), deep, std.f32.smoothstep(105.0, 170.0, far)) }
+    // It roams off in long curves, and lets the ship come up when it has gained too much.
+    let lazy = std.f32.lerp(1.3, 0.42, std.f32.smoothstep(46.0, 150.0 * (1.0 - 0.45 * ease), far))
+    let go = Aim { heading: away + sway * 1.1, deep, speed: EASY[k] * lazy * (1.0 - 0.4 * ease), jaw: 0.0, open: 0.0, nimble: NIMBLE[k] }
+    if f.kind == 1 && w.act.beat == act.FIRST && ease <= 0.0 && m.led < 17.0 {
+        // The first one draws its S into the deep before it can be caught up with.
+        go.heading = away + sway * 1.15
+        go.speed = std.f32.lerp(17.0, 5.0, std.f32.smoothstep(140.0, 190.0, far))
+    }
+    if m.mood == PASS {
+        let at = seen(w, f.pos)
+        // First level with her at its side, then on ahead across the bow.
+        let ahead = math.way(w.ship.heading, 0.0)
+        let right = math.way(w.ship.heading + std.f32.HALF_PI, 0.0)
+        let goal = if at[1] < 12.0 { math.add(math.mul(right, m.side * 27.0), math.mul(ahead, at[1] + 40.0)) } else { math.add(math.mul(right, m.side * 6.0), math.mul(ahead, at[1] + 45.0)) }
+        go.heading = math.heading(math.sub(math.add(w.ship.pos, goal), f.pos))
+        // Under a ship that sails it goes by as a glimmer, deeper than a shot from her deck can reach.
+        let glimmer = if w.fold.depth > 12.0 { deck + 7.0 } else { std.f32.min(deck - 1.0, -15.0) }
+        go.deep = std.f32.lerp(glimmer, m.deep, std.f32.smoothstep(20.0, 80.0, at[1]))
+        go.speed = std.f32.min(w.ship.speed + 9.0 + std.f32.max(far - 60.0, 0.0) * 0.06, 27.0)
+        go.nimble = 0.95
+    } else if m.mood == BACK {
+        go.heading = math.heading(math.add(to, math.mul(math.way(w.ship.heading + std.f32.HALF_PI, 0.0), m.side * 30.0)))
+        go.deep = if w.fold.depth > 12.0 { deck + 8.0 } else { -18.0 }
+        go.speed = std.f32.lerp(8.0, 24.0, std.f32.smoothstep(70.0, 240.0, far))
+        go.nimble = 0.9
+    } else if m.mood == NOTICE {
+        go.heading = f.heading + m.side * 0.6
+        go.speed = SPENT[k] * 0.6
+        go.open = 0.35
+    } else if m.mood == BOLT {
+        go.heading = away + m.side * (0.55 + 0.95 * std.f32.sin(m.since * 1.3))
+        go.speed = BOLTS[k] * (1.0 - 0.4 * ease)
+        go.deep = deep + 4.0 * m.side
+        go.nimble = NIMBLE[k] * 1.5
+    } else if m.mood == TIRE {
+        go.heading = away + sway * 0.5
+        go.speed = SPENT[k] * (1.0 - 0.3 * ease)
+        go.open = 0.45
+    }
+    go
+}
+
+fn wander(mut w: world.World, i: u64, dt: f32) {
+    if math.away(w.prey.all[i].pos, w.ship.pos) > 230.0 { tiny(mut w, i, 110.0) }
+    let f = w.prey.all[i]
+    // In the quiet every small light streams the same way.
+    let astray = w.act.beat >= act.QUIET
+    let heading = if astray { math.heading(math.sub(coast.VOID, f.pos)) } else { f.heading + std.f32.sin(f.phase * 0.4) * 0.5 }
+    steer(mut f, heading, -30.0 - 3.5 * i.to_f32(), if astray { 7.0 } else { EASY[4] }, 0.7, dt)
+    w.prey.all[i] = f
+}
+
+pub fn show(mut w: world.World) {
+    for i in 0..ALL {
+        let f = w.prey.all[i]
+        let kind = f.kind.to_u64()
+        // Swimming off, or spent, it glows less. The pearl of one that a shot would reach glints.
+        let m = if i < HUNTED { w.prey.minds[i] } else { Mind {} }
+        let left = if m.leaving { 1.0 - std.f32.smoothstep(110.0, 200.0, math.away(f.pos, w.ship.pos)) } else { 1.0 }
+        let spent = if m.mood == TIRE { 0.75 } else { 1.0 }
+        w.view.prey[i] = view.Prey {
+            kind: f.kind.to_f32()
+            pos: math.row(f.pos)
+            quat: math.turns(math.lie(f.heading, f.climb, f.bank))
+            size: ACROSS[kind]
+            beat: f.beat
+            jaw: f.jaw
+            glow: (0.7 + 0.3 * std.f32.sin(f.phase * 1.7)) * (1.0 - f.dying * 0.8) * left * spent
+            hurt: f.hurt
+            open: std.f32.min(f.open + f.glint * (0.27 + 0.11 * std.f32.sin(w.time * 13.0)), 1.0)
+            dying: f.dying
+        }
+    }
+}

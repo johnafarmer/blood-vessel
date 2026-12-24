@@ -1,0 +1,62 @@
+// The hour. It always moves forward, runs at its own pace inside a beat, slows down near the end of the beat's hours, and catches up when the player is ahead.
+namespace clock
+
+@repr(C) @derive(Copy)
+pub struct Clock {
+    /// Hours since the midnight before the first morning, so the second morning is past 24.
+    pub hour: f32 = 0.0
+}
+
+/// When each beat begins and ends.
+const FROM: [f32; 10] = [6.6, 8.0, 11.0, 17.0, 20.5, 26.0, 29.3, 30.6, 30.6, 30.6]
+const TO: [f32; 10] = [8.0, 11.0, 17.0, 21.0, 26.0, 29.6, 30.72, 30.8, 30.9, 30.9]
+/// Hours a second in each beat.
+const PACE: [f32; 10] = [0.022, 0.025, 0.030, 0.050, 0.028, 0.048, 0.019, 0.002, 0.001, 0.001]
+/// Sunrise, and hours until sunset. The moon follows the same road, later.
+const SUNRISE: f32 = 5.5
+const DAY: f32 = 13.6
+const MOONRISE: f32 = 19.4
+const NIGHT: f32 = 11.4
+
+pub fn start(mut w: world.World) { w.clock.hour = FROM[0] }
+
+pub fn step(mut w: world.World, dt: f32) {
+    let beat = w.act.beat.to_u64()
+    let hour = w.clock.hour
+    let pace = PACE[beat]
+    let ahead = if hour < FROM[beat] { 4.0 } else { 1.0 }
+    // In the last fifth of the beat's hours it slows down, and never quite stops before the end.
+    let left = (TO[beat] - hour) / ((TO[beat] - FROM[beat]) * 0.2)
+    let slow = if beat == 5 { 1.0 } else { std.f32.clamp(left, 0.0, 1.0) }
+    w.clock.hour = std.f32.max(hour, hour + pace * ahead * slow * dt)
+}
+
+/// Up ahead and to the right of the strait, by starboard, and down astern.
+fn road(part: f32, high: f32) -> math.V {
+    let up = std.f32.sin(std.f32.PI * part)
+    // Low for longer, at both ends of the road.
+    math.way(std.f32.lerp(0.17, 2.95, part), std.f32.asin(high * if up > 0.0 { std.f32.pow(up, 1.15) } else { up }))
+}
+
+/// Hours since a rise, from minus half a day to half a day around the middle of the road.
+fn since(hour: f32, rise: f32, stays: f32) -> f32 {
+    let from = hour - rise - stays * 0.5
+    from - 24.0 * std.f32.floor(from / 24.0 + 0.5) + stays * 0.5
+}
+
+pub fn sun(w: world.World) -> math.V { road(std.f32.clamp(since(w.clock.hour, SUNRISE, DAY) / DAY, -0.35, 1.35), 0.82) }
+
+pub fn moon(w: world.World) -> math.V {
+    if w.title.on { return title.MOON }
+    road(std.f32.clamp(since(w.clock.hour, MOONRISE, NIGHT) / NIGHT, -0.4, 1.4), 0.74)
+}
+
+/// 0 by day to 1 in the dark.
+pub fn night(w: world.World) -> f32 { 1.0 - std.f32.smoothstep(-0.16, 0.06, sun(w).y) }
+
+pub fn show(mut w: world.World) {
+    w.view.hour = w.clock.hour - 24.0 * std.f32.floor(w.clock.hour / 24.0)
+    w.view.sun_dir = math.row(sun(w))
+    w.view.moon_dir = math.row(moon(w))
+    w.view.night = night(w)
+}

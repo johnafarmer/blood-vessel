@@ -1,0 +1,306 @@
+// The open sea: many waves of every length at once, kept as wavenumbers and turned into a surface with a Fourier transform each step.
+// Three tiles of different size lie over each other. Each holds its own band of wavelengths, so the eye finds no seam and no pattern.
+// The quiet sea and the big one share every wave's phase, and one grows out of the other.
+namespace swell
+
+pub const TILES: u64 = 3
+pub const SIDE: u64 = 128
+const AREA: u64 = 16384
+const ALL: u64 = 49152
+/// How many meters a tile is across.
+pub const SIZE: [f32; 3] = [240.0, 61.0, 13.0]
+/// The longest and the shortest waves of each tile, as wavenumbers.
+const FROM: [f32; 3] = [0.0, 0.56, 2.2]
+const TO: [f32; 3] = [0.56, 2.2, 32.0]
+/// Which way the waves run: the way the wind blows.
+pub const ALONG_X: f32 = -0.5
+pub const ALONG_Z: f32 = -0.8660254
+/// Height of the seas from trough to crest, the way a sailor would call it, in meters: at swell 0 and at swell 1.
+/// The long seas of `rollers` come on top of this.
+pub const QUIET_HEIGHT: f32 = 0.20
+pub const BIG_HEIGHT: f32 = 3.4
+const QUIET_LONG: f32 = 30.0
+const BIG_LONG: f32 = 42.0
+const GRAVITY: f32 = 9.81
+const TENSION: f32 = 0.00006
+/// How thick the blood is: it takes the short waves away and leaves the long ones.
+const THICK: f32 = 0.0045
+/// How far crests are pulled together in each tile, and how far they lean over the way the wind blows, for each meter of height squared.
+const PULL: [f32; 3] = [1.32, 1.15, 0.9]
+const LEAN: [f32; 3] = [0.17, 0.30, 0.0]
+/// Past this wavenumber the thick blood smooths a wave out more and more: long glossy faces, and few small ones on them.
+const SMOOTH: f32 = 0.55
+/// Seconds until froth has mostly gone.
+const FROTH: f32 = 2.6
+
+@repr(C)
+pub struct Swell {
+    /// The long waves that come from far away, kept by `rollers`.
+    pub long: [f32; 20] = [0.0; 20]
+    /// Waves to a turn along each side of each tile, as wavenumbers. A row says how a wave runs along x, a column how it runs along z.
+    number: [f32; 384] = [0.0; 384]
+    k: [f32; 49152] = [0.0; 49152]
+    // For every wave its height and phase in the quiet sea, with what the big one adds. The second set is the wave the other way.
+    calm_re: [f32; 49152] = [0.0; 49152]
+    calm_im: [f32; 49152] = [0.0; 49152]
+    calm_back_re: [f32; 49152] = [0.0; 49152]
+    calm_back_im: [f32; 49152] = [0.0; 49152]
+    more_re: [f32; 49152] = [0.0; 49152]
+    more_im: [f32; 49152] = [0.0; 49152]
+    more_back_re: [f32; 49152] = [0.0; 49152]
+    more_back_im: [f32; 49152] = [0.0; 49152]
+    // Where it is in its turn, how far it turns in a step, and how much of it the blood lets live.
+    now_re: [f32; 49152] = [0.0; 49152]
+    now_im: [f32; 49152] = [0.0; 49152]
+    turn_re: [f32; 49152] = [0.0; 49152]
+    turn_im: [f32; 49152] = [0.0; 49152]
+    lives: [f32; 49152] = [0.0; 49152]
+    // Room for the transform: four pairs of fields.
+    re: [f32; 65536] = [0.0; 65536]
+    im: [f32; 65536] = [0.0; 65536]
+    // The surface itself: height, how far it is pulled sideways, froth, how it leans, and how near it is to folding over.
+    height: [f32; 49152] = [0.0; 49152]
+    pull_x: [f32; 49152] = [0.0; 49152]
+    pull_z: [f32; 49152] = [0.0; 49152]
+    froth: [f32; 49152] = [0.0; 49152]
+    lean_x: [f32; 49152] = [0.0; 49152]
+    lean_z: [f32; 49152] = [0.0; 49152]
+    fold: [f32; 49152] = [0.0; 49152]
+}
+
+/// How much height a wave of this number carries, before the whole sea is brought to its size.
+fn weight(kx: f32, kz: f32, k: f32, longest: f32) -> f32 {
+    let peak = std.f32.TAU / longest
+    let r = peak / k
+    let along = (kx * ALONG_X + kz * ALONG_Z) / k
+    // Long waves run together, short ones wander.
+    let spread = std.f32.smoothstep(1.0, 14.0, k / peak)
+    let way = std.f32.max(along, 0.0)
+    let toward = std.f32.lerp(std.f32.pow(way, 14.0), 0.10 + 0.90 * way * way * way, spread)
+    let small = k / SMOOTH
+    std.f32.exp(-1.25 * r * r) * toward / (k * k * k * k) / (1.0 + small * small * 0.6)
+}
+
+fn signed(i: u64) -> f32 { if i < SIDE / 2 { i.to_f32() } else { i.to_f32() - SIDE.to_f32() } }
+
+pub fn start(mut s: Swell, seed: u32, dt: f32) {
+    let dice = seed
+    let calm_sum: f32 = 0.0
+    let more_sum: f32 = 0.0
+    for tile in 0..TILES {
+        let step = std.f32.TAU / SIZE[tile]
+        for i in 0..SIDE { s.number[tile * SIDE + i] = signed(i) * step }
+        for row in 0..SIDE {
+            for column in 0..SIDE {
+                let at = tile * AREA + row * SIDE + column
+                let kx = signed(row) * step
+                let kz = signed(column) * step
+                let k = std.f32.sqrt(kx * kx + kz * kz)
+                s.k[at] = std.f32.max(k, 0.0001)
+                let u = math.chance(mut dice)
+                let a = math.chance(mut dice) * std.f32.TAU
+                let far = std.f32.sqrt(-2.0 * std.f32.ln(u))
+                s.now_re[at] = 1.0
+                s.now_im[at] = 0.0
+                if k >= FROM[tile] && k < TO[tile] && k > 0.0 && row != SIDE / 2 && column != SIDE / 2 {
+                    let calm = weight(kx, kz, k, QUIET_LONG) * step * step
+                    let more = weight(kx, kz, k, BIG_LONG) * step * step
+                    calm_sum += calm
+                    more_sum += more
+                    s.calm_re[at] = std.f32.sqrt(calm) * far * std.f32.cos(a)
+                    s.calm_im[at] = std.f32.sqrt(calm) * far * std.f32.sin(a)
+                    s.more_re[at] = std.f32.sqrt(more) * far * std.f32.cos(a)
+                    s.more_im[at] = std.f32.sqrt(more) * far * std.f32.sin(a)
+                }
+            }
+        }
+    }
+    // A sea of height H has a spread of H / 4 around the level.
+    let calm = QUIET_HEIGHT / 4.0 / std.f32.sqrt(calm_sum)
+    let more = BIG_HEIGHT / 4.0 / std.f32.sqrt(more_sum)
+    for at in 0..ALL {
+        s.calm_re[at] *= calm
+        s.calm_im[at] *= calm
+        s.more_re[at] = s.more_re[at] * more - s.calm_re[at]
+        s.more_im[at] = s.more_im[at] * more - s.calm_im[at]
+    }
+    for tile in 0..TILES {
+        for row in 0..SIDE {
+            for column in 0..SIDE {
+                let at = tile * AREA + row * SIDE + column
+                let other = tile * AREA + (SIDE - row) % SIDE * SIDE + (SIDE - column) % SIDE
+                s.calm_back_re[at] = s.calm_re[other]
+                s.calm_back_im[at] = 0.0 - s.calm_im[other]
+                s.more_back_re[at] = s.more_re[other]
+                s.more_back_im[at] = 0.0 - s.more_im[other]
+            }
+        }
+    }
+    settle(mut s, dt)
+}
+
+/// Works out how each wave turns in a step and how much of it survives in blood.
+fn settle(mut s: Swell, dt: f32) {
+    for at in 0..ALL {
+        let k = s.k[at]
+        let w = std.f32.sqrt(GRAVITY * k + TENSION * k * k * k)
+        let fade = THICK * k * k
+        // Past this a wave no longer swings, it only sinks back.
+        let swing = std.f32.sqrt(std.f32.max(w * w - fade * fade, 0.0))
+        s.turn_re[at] = std.f32.cos(swing * dt)
+        s.turn_im[at] = 0.0 - std.f32.sin(swing * dt)
+        // The wind keeps feeding these waves, so what is left is a balance and not an ending.
+        s.lives[at] = 0.5 / (1.0 + fade * 14.0 / w)
+    }
+}
+
+/// `big` is the swell, 0 quiet to 1 big, and `storm` makes it break sooner.
+pub fn step(mut s: Swell, big: f32, storm: f32, dt: f32, t: fft.Turns) {
+    for tile in 0..TILES {
+        gather(mut s, tile, big)
+        // The smallest ripples neither lean over nor break, so what says so is left out.
+        for pair in 0..(if tile == TILES - 1 { 3u64 } else { 4u64 }) {
+            fft.back(mut s.re[pair * AREA..(pair + 1) * AREA], mut s.im[pair * AREA..(pair + 1) * AREA], SIDE, t)
+        }
+        spread(mut s, tile, storm, dt)
+    }
+}
+
+/// The waves of a tile as they stand now, combined into four fields that each carry two real ones.
+@overflow(wrap)
+fn gather(mut s: Swell, tile: u64, big: f32) {
+    let base = tile * AREA
+    let much = std.simd.f32x4.splat(big)
+    let one = std.simd.f32x4.splat(1.0)
+    let zero = std.simd.f32x4.splat(0.0)
+    let three = std.simd.f32x4.splat(3.0)
+    let half = std.simd.f32x4.splat(0.5)
+    let i: u64 = 0
+    while i < AREA {
+        let at = base + i
+        let cr = std.simd.f32x4.load_slice(s.now_re, at)
+        let ci = std.simd.f32x4.load_slice(s.now_im, at)
+        let tr = std.simd.f32x4.load_slice(s.turn_re, at)
+        let ti = std.simd.f32x4.load_slice(s.turn_im, at)
+        let er = cr * tr - ci * ti
+        let ei = cr * ti + ci * tr
+        // Keeps the turn on its circle however long somebody sails.
+        let fix = (three - er * er - ei * ei) * half
+        er = er * fix
+        ei = ei * fix
+        er.store_slice(mut s.now_re, at)
+        ei.store_slice(mut s.now_im, at)
+        let live = std.simd.f32x4.load_slice(s.lives, at)
+        let ar = (std.simd.f32x4.load_slice(s.calm_re, at) + std.simd.f32x4.load_slice(s.more_re, at) * much) * live
+        let ai = (std.simd.f32x4.load_slice(s.calm_im, at) + std.simd.f32x4.load_slice(s.more_im, at) * much) * live
+        let br = (std.simd.f32x4.load_slice(s.calm_back_re, at) + std.simd.f32x4.load_slice(s.more_back_re, at) * much) * live
+        let bi = (std.simd.f32x4.load_slice(s.calm_back_im, at) + std.simd.f32x4.load_slice(s.more_back_im, at) * much) * live
+        let hr = ar * er - ai * ei + br * er + bi * ei
+        let hi = ar * ei + ai * er - br * ei + bi * er
+        let kx = std.simd.f32x4.splat(s.number[tile * SIDE + i / SIDE])
+        let kz = std.simd.f32x4.load_slice(s.number, tile * SIDE + i % SIDE)
+        let ux = kx / std.simd.f32x4.load_slice(s.k, at)
+        let uz = kz / std.simd.f32x4.load_slice(s.k, at)
+        // Height, and the pull along x.
+        let a = one - ux
+        (hr * a).store_slice(mut s.re, i)
+        (hi * a).store_slice(mut s.im, i)
+        // The pull along z, and the slope along x.
+        ((zero - hr * kx) - hi * uz).store_slice(mut s.re, AREA + i)
+        (hr * uz - hi * kx).store_slice(mut s.im, AREA + i)
+        // The slope along z, and how the pull along x changes with z.
+        let c = kz - kx * uz
+        (zero - hi * c).store_slice(mut s.re, AREA * 2 + i)
+        (hr * c).store_slice(mut s.im, AREA * 2 + i)
+        // How each pull changes along its own way.
+        let dx = kx * ux
+        let dz = kz * uz
+        (hi * dz - hr * dx).store_slice(mut s.re, AREA * 3 + i)
+        (zero - hi * dx - hr * dz).store_slice(mut s.im, AREA * 3 + i)
+        i += 4
+    }
+}
+
+/// Turns the fields into a surface: where the blood is, how it leans, and where it folds over and froths.
+@overflow(wrap)
+fn spread(mut s: Swell, tile: u64, storm: f32, dt: f32) {
+    let base = tile * AREA
+    let one = std.simd.f32x4.splat(1.0)
+    let none = std.simd.f32x4.splat(0.0)
+    let pull = std.simd.f32x4.splat(PULL[tile])
+    let bends = std.simd.f32x4.splat(if tile == TILES - 1 { 0.0 } else { PULL[tile] })
+    // A crest leans over: the higher it stands, the further it is carried along with the wind.
+    let over_x = std.simd.f32x4.splat(LEAN[tile] * ALONG_X)
+    let over_z = std.simd.f32x4.splat(LEAN[tile] * ALONG_Z)
+    let two = std.simd.f32x4.splat(2.0)
+    let flat = std.simd.f32x4.splat(0.22)
+    let hold = std.simd.f32x4.splat(std.f32.exp(0.0 - dt / FROTH))
+    let brink = std.simd.f32x4.splat(std.f32.lerp(0.42, 0.70, storm))
+    let make = std.simd.f32x4.splat(dt * 6.0)
+    let i: u64 = 0
+    while i < AREA {
+        let at = base + i
+        let high = std.simd.f32x4.load_slice(s.re, i)
+        let sx = std.simd.f32x4.load_slice(s.im, AREA + i)
+        let sz = std.simd.f32x4.load_slice(s.re, AREA * 2 + i)
+        let above = std.simd.f32x4.max(high, none)
+        let more = above * two
+        let across = bends * std.simd.f32x4.load_slice(s.im, AREA * 2 + i)
+        // How the pull along x changes along x and along z, and the pull along z the same.
+        let xx = one + bends * std.simd.f32x4.load_slice(s.re, AREA * 3 + i) + over_x * more * sx
+        let zz = one + bends * std.simd.f32x4.load_slice(s.im, AREA * 3 + i) + over_z * more * sz
+        let xz = across + over_x * more * sz
+        let zx = across + over_z * more * sx
+        let fold = xx * zz - xz * zx
+        let up = one / std.simd.f32x4.max(fold, flat)
+        high.store_slice(mut s.height, at)
+        (pull * std.simd.f32x4.load_slice(s.im, i) + over_x * above * above).store_slice(mut s.pull_x, at)
+        (pull * std.simd.f32x4.load_slice(s.re, AREA + i) + over_z * above * above).store_slice(mut s.pull_z, at)
+        fold.store_slice(mut s.fold, at)
+        ((sx * zz - sz * zx) * up).store_slice(mut s.lean_x, at)
+        ((sz * xx - sx * xz) * up).store_slice(mut s.lean_z, at)
+        let froth = std.simd.f32x4.load_slice(s.froth, at) * hold + std.simd.f32x4.max(brink - fold, none) * make
+        std.simd.f32x4.min(froth, one).store_slice(mut s.froth, at)
+        i += 4
+    }
+}
+
+/// Writes the surface for the graphics card, as half floats. A point of `places` is sideways along x, height, sideways along z, and the fold: 1 flat, 0 at the brink.
+/// A point of `slopes` is the slope along x and along z, froth, and the slope squared, which says how rough the sea is from far away.
+@overflow(wrap)
+pub fn show(s: Swell, mut places: [u32], mut slopes: [u32]) {
+    let at: u64 = 0
+    while at < ALL {
+        let x = s.lean_x[at]
+        let z = s.lean_z[at]
+        places[at * 2] = math.halves(s.pull_x[at], s.height[at])
+        places[at * 2 + 1] = math.halves(s.pull_z[at], s.fold[at])
+        slopes[at * 2] = math.halves(x, z)
+        slopes[at * 2 + 1] = math.halves(s.froth[at], x * x + z * z)
+        at += 1
+    }
+}
+
+/// What a tile holds at a place, smoothed between its four nearest points. Columns run along x and rows along z.
+@overflow(wrap)
+fn between(field: [f32], tile: u64, x: f32, z: f32) -> f32 {
+    let across = x / SIZE[tile]
+    let along = z / SIZE[tile]
+    let u = (across - std.f32.floor(across)) * SIDE.to_f32()
+    let v = (along - std.f32.floor(along)) * SIDE.to_f32()
+    let i = std.f32.floor(u)
+    let j = std.f32.floor(v)
+    let a = i.to_u64() % SIDE
+    let b = (a + 1) % SIDE
+    let c = tile * AREA + j.to_u64() % SIDE * SIDE
+    let d = tile * AREA + (j.to_u64() + 1) % SIDE * SIDE
+    std.f32.lerp(std.f32.lerp(field[c + a], field[c + b], u - i), std.f32.lerp(field[d + a], field[d + b], u - i), v - j)
+}
+
+/// How far the point that lies at a place when the sea is flat is pulled along x, and along z.
+pub fn aside_x(s: Swell, x: f32, z: f32) -> f32 { between(s.pull_x, 0, x, z) + between(s.pull_x, 1, x, z) + between(s.pull_x, 2, x, z) }
+
+pub fn aside_z(s: Swell, x: f32, z: f32) -> f32 { between(s.pull_z, 0, x, z) + between(s.pull_z, 1, x, z) + between(s.pull_z, 2, x, z) }
+
+/// How high that point stands.
+pub fn up(s: Swell, x: f32, z: f32) -> f32 { between(s.height, 0, x, z) + between(s.height, 1, x, z) + between(s.height, 2, x, z) }

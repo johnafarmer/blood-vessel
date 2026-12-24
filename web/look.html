@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Looking</title>
+<link rel="icon" href="data:,">
+<style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+<canvas id="ocean"></canvas>
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+// The running game as `window.ocean`, for tools and tests only. tools/pack.mjs leaves this page out.
+import { programs, wasm } from './files.js';
+import { open as openSim } from './sim.js';
+import { open as openStage } from './view/stage.js';
+
+const problems = [], canvas = document.querySelector('#ocean'), sim = await openSim(await wasm(), { seed: Number(new URLSearchParams(location.search).get('seed') ?? 7) });
+const report = (name, error) => { problems.push(name); console.error(`${name} is left out: ${error?.stack ?? error}`); };
+const stage = await openStage(canvas, sim, await programs(), { steady: true, report });
+stage.resize(innerWidth, innerHeight, devicePixelRatio);
+addEventListener('resize', () => stage.resize(innerWidth, innerHeight, devicePixelRatio));
+window.ocean = {
+  sim, stage, problems, state: sim.state,
+  /** Lets seconds go by. The last two are drawn frame by frame, because parts keep things of their own, such as spray and the wake. */
+  run(seconds, fps = 60) { for (let i = Math.max(1, Math.round(seconds * fps)); i > 0; i--) { sim.frame(1 / fps); if (i <= 2 * fps) stage.draw(1 / fps); } },
+};
+window.ready = true;
+</script>
+</html>

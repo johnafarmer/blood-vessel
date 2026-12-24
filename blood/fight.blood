@@ -1,0 +1,263 @@
+// The big one: how it leads at dusk, and how it fights at night. It goes round after round: runs across the bow, dives under the keel, comes about, opens its
+// jaws and its pearl and comes at the ship. Once it drives up through the moonlit surface and stays up there until she has followed. Only the pearl ends it:
+// while that is shut, no more than two hits count.
+namespace fight
+
+/// Comes in from far off and goes under the keel.
+const COME: u32 = 0
+/// Swims to and fro across the bow.
+const RUN: u32 = 1
+/// Tears away, hurt.
+const TEAR: u32 = 2
+/// Comes back and dives under the keel, then along her side and on ahead.
+const KEEL: u32 = 3
+const ROUND: u32 = 4
+/// Comes about, opens, and comes at her. Then it is through and spent.
+const TURN: u32 = 5
+const CHARGE: u32 = 6
+const THROUGH: u32 = 7
+const SPENT: u32 = 8
+/// Drives up, flies, and stays under the surface.
+const SURGE: u32 = 9
+const LEAP: u32 = 10
+const SKIM: u32 = 11
+/// Hits that count while the pearl is shut.
+const SHUT: u32 = 2
+
+@repr(C) @derive(Copy)
+pub struct Fight {
+    pub stage: u32 = 0
+    /// Seconds in this stage.
+    since: f32 = 0.0
+    /// How often it has come at her.
+    round: u32 = 0
+    /// Hits with the pearl shut.
+    shut: u32 = 0
+    /// -1 or 1.
+    side: f32 = 0.0
+    pub leapt: bool = false
+    /// Meters a second up, while it flies.
+    up: f32 = 0.0
+    /// Seconds the ship was on the surface with it since it broke through.
+    pub moonlit: f32 = 0.0
+}
+
+/// The night has come: the very same animal that led her here turns.
+pub fn begin(mut w: world.World) { w.prey.fight = Fight { side: 1.0 } }
+
+fn go_on(mut s: Fight, stage: u32) {
+    s.stage = stage
+    s.since = 0.0
+}
+
+/// Whether its pearl shows.
+pub fn opened(w: world.World) -> bool { w.prey.all[prey.BIG].open > 0.4 }
+
+/// It was hit. Answers whether that counts. It hurts every time.
+pub fn struck(mut w: world.World) -> bool {
+    let s = w.prey.fight
+    let open = opened(w)
+    if s.stage == TURN || s.stage == CHARGE {
+        go_on(mut s, THROUGH)
+        s.side = 0.0 - s.side
+        w.prey.all[prey.BIG].speed = 20.0
+    } else if s.stage == RUN || s.stage == SPENT || (s.stage == SKIM && (s.moonlit > 11.0 || s.since > 18.0)) {
+        // It tears away, and then it has had enough and turns. Whatever else hits it, on its way in, down, or under the moon, hurts and does not stop it.
+        go_on(mut s, TEAR)
+        s.side = 0.0 - s.side
+        w.prey.all[prey.BIG].speed = 26.0
+    } else if s.stage == LEAP {
+        // Hit in the air, it does not open again before it is down.
+        s.since = std.f32.max(s.since, 1.2)
+    }
+    let counts = open || s.shut < SHUT
+    if !open && counts { s.shut += 1 }
+    // The pearl snaps shut, so one opening is good for one hit.
+    w.prey.all[prey.BIG].open = 0.0
+    w.prey.fight = s
+    counts
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    let s = w.prey.fight
+    let f = w.prey.all[prey.BIG]
+    s.since += dt
+    if s.leapt && s.stage != LEAP && w.fold.depth < 1.0 { s.moonlit += dt }
+    let far = math.away(f.pos, w.ship.pos)
+    let at = prey.seen(w, f.pos)
+    let ease = prey.mercy(w)
+    think(mut w, mut s, f, far, at, ease)
+    if s.stage == LEAP {
+        fly(mut w, mut s, dt)
+        w.prey.fight = s
+        return
+    }
+    w.prey.fight = s
+    prey.guide(mut w, prey.BIG, moves(w, s, f, far, at, ease), dt)
+}
+
+/// From one stage to the next.
+fn think(mut w: world.World, mut s: Fight, f: prey.Fish, far: f32, at: [f32; 2], ease: f32) {
+    // It never lets her lose it.
+    if far > 300.0 && s.stage != COME && s.stage != LEAP { go_on(mut s, COME) }
+    let t = s.since
+    if s.stage == COME {
+        if (at[1] < -12.0 && far < 70.0) || t > 30.0 { go_on(mut s, RUN) }
+    } else if s.stage == RUN {
+        if t > (if s.round == 0 { 13.0 } else { 8.0 }) && at[1] > 25.0 { go_on(mut s, if s.round > 0 && !s.leapt { SURGE } else { KEEL }) }
+    } else if s.stage == TEAR {
+        if t > 3.6 { go_on(mut s, if s.leapt || s.round == 0 { TURN } else { SURGE }) }
+    } else if s.stage == KEEL {
+        if at[1] < -30.0 || t > 16.0 { go_on(mut s, ROUND) }
+    } else if s.stage == ROUND {
+        if at[1] > 58.0 || t > 14.0 { go_on(mut s, TURN) }
+    } else if s.stage == TURN {
+        if t > 3.2 + 2.0 * ease { go_on(mut s, CHARGE) }
+    } else if s.stage == CHARGE {
+        let hit = far < 17.0
+        if hit { ship.blow(mut w, 1.0) }
+        if hit || t > 14.0 || (t > 2.0 && at[1] < -20.0) { go_on(mut s, THROUGH) }
+    } else if s.stage == THROUGH {
+        if t > 2.6 {
+            s.round += 1
+            go_on(mut s, SPENT)
+        }
+    } else if s.stage == SPENT {
+        if t > 4.0 { go_on(mut s, RUN) }
+    } else if s.stage == SURGE {
+        if f.pos.y > -2.5 && fore(at) {
+            // Toward the moon's side of the bow, so the light is behind it.
+            s.up = 14.0
+            s.leapt = true
+            go_on(mut s, LEAP)
+        } else if t > 14.0 {
+            go_on(mut s, KEEL)
+        }
+    } else if s.stage == SKIM {
+        // It waits up there for whoever follows, and gives her a while under the moon. Somebody who stays down is not waited for much longer.
+        if (s.moonlit > 13.0 && at[1] > 25.0) || (t > 22.0 && w.fold.depth > 1.0) || t > 45.0 { go_on(mut s, TURN) }
+    }
+}
+
+/// Whether a place lies before the bow, where everybody looks.
+fn fore(at: [f32; 2]) -> bool { at[1] > 38.0 && at[1] < 120.0 && at[0].abs() < at[1] * 0.45 }
+
+/// Where the ship is for it: the depth it calls level with her bow.
+fn level(w: world.World) -> f32 { if w.fold.depth > 10.0 { w.ship.pos.y + 9.0 } else { -6.0 } }
+
+/// Whether it stays up: from the leap until it has come at her there.
+fn above(s: Fight) -> bool { s.leapt && s.round < 2 }
+
+fn moves(w: world.World, s: Fight, f: prey.Fish, far: f32, at: [f32; 2], ease: f32) -> prey.Aim {
+    let sway = std.f32.sin(w.prey.minds[prey.BIG].sway)
+    let slow = 1.0 - 0.3 * ease
+    let down = w.fold.depth > 10.0
+    if s.stage == COME {
+        // Under the keel of a ship that sails: a great light that goes by beneath the deck.
+        let go = toward(w, f, 9.0 * s.side, -30.0, if down { level(w) - 24.0 } else { -13.0 })
+        go.speed = std.f32.lerp(12.0, 26.0, std.f32.smoothstep(60.0, 200.0, far))
+        return go
+    }
+    if s.stage == RUN || s.stage == SKIM {
+        // Near and a little higher than her bow, in the open part of the view, and just under the surface once it is up.
+        let up = if s.stage == SKIM { -4.5 } else if down { level(w) + 3.0 + 5.0 * std.f32.sin(w.prey.minds[prey.BIG].sway * 0.5) } else { -11.0 }
+        let wide: f32 = if s.stage == SKIM { 30.0 } else { 34.0 }
+        let go = toward(w, f, wide * sway, 78.0 - 8.0 * std.f32.cos(w.prey.minds[prey.BIG].sway), up)
+        go.speed = std.f32.clamp(w.ship.speed + (54.0 - at[1]) * 0.35, 4.0, 25.0) * slow
+        go.nimble = 1.1
+        return go
+    }
+    if s.stage == TEAR {
+        let go = toward(w, f, 60.0 * s.side + 40.0 * std.f32.sin(s.since * 1.3), at[1] + 90.0, if down { level(w) + 4.0 * s.side } else { -15.0 })
+        go.speed = 28.0 * slow
+        go.nimble = 1.2
+        return go
+    }
+    if s.stage == KEEL {
+        // Straight at her, and at the last moment down and under.
+        let under = std.f32.smoothstep(75.0, 32.0, at[1])
+        let go = toward(w, f, 0.0, -60.0, std.f32.lerp(level(w) + 2.0, if down { w.ship.pos.y - 13.0 } else { -13.0 }, under))
+        go.speed = 15.0 * slow
+        go.nimble = 1.2
+        return go
+    }
+    if s.stage == ROUND {
+        // Up along her side and on ahead of her.
+        let go = toward(w, f, s.side * (if at[1] < 25.0 { 30.0 } else { 12.0 }), at[1] + 40.0, if above(s) { -4.5 } else { level(w) })
+        go.speed = 25.0
+        go.nimble = 1.3
+        return go
+    }
+    if s.stage == TURN {
+        let go = toward(w, f, 0.0, if s.since < 0.8 { at[1] + 40.0 } else { 0.0 }, if above(s) && !down { -4.0 } else { level(w) })
+        go.speed = if s.since < 0.8 { 22.0 } else { 6.0 }
+        go.nimble = 1.7
+        go.jaw = 0.6
+        go.open = 0.9
+        return go
+    }
+    if s.stage == CHARGE {
+        // Every second time it means her, and every other time it goes close by.
+        let wide: f32 = if s.round % 2 == 0 { 0.0 } else { 23.0 * s.side }
+        let go = toward(w, f, wide, std.f32.min(far / 24.0, 3.0) * w.ship.speed, if above(s) && !down { -4.0 } else { level(w) - 2.0 })
+        go.speed = 12.0 * slow
+        go.nimble = 0.9
+        go.jaw = 1.0
+        go.open = 1.0
+        return go
+    }
+    if s.stage == SURGE {
+        // First it gathers depth ahead of her, and then nothing holds it.
+        let go = toward(w, f, 16.0 * moonside(w), 110.0, if s.since < 1.6 { f.pos.y - 8.0 } else if fore(at) { 40.0 } else { -9.0 })
+        go.speed = if s.since < 1.6 { 20.0 } else { 27.0 }
+        go.nimble = 1.2
+        return go
+    }
+    // Through, or spent.
+    let go = toward(w, f, at[0] + 12.0 * s.side, at[1] + (if s.stage == THROUGH { -40.0 } else { 40.0 }), if down { level(w) } else { -9.0 })
+    go.heading = if s.stage == THROUGH { f.heading + s.side * 0.25 } else { go.heading }
+    go.speed = if s.stage == THROUGH { 13.0 } else { 9.0 * slow }
+    go
+}
+
+/// A way to a place beside the ship: how far to starboard, how far ahead, and how deep.
+fn toward(w: world.World, f: prey.Fish, right: f32, ahead: f32, deep: f32) -> prey.Aim {
+    let goal = math.add(w.ship.pos, math.add(math.mul(math.way(w.ship.heading + std.f32.HALF_PI, 0.0), right), math.mul(math.way(w.ship.heading, 0.0), ahead)))
+    prey.Aim { heading: math.heading(math.sub(goal, f.pos)), deep, speed: 10.0, jaw: 0.0, open: 0.0, nimble: 0.9 }
+}
+
+/// The side of the bow the moon is on, -1 or 1.
+fn moonside(w: world.World) -> f32 { if math.near(math.heading(clock.moon(w)) - w.ship.heading) < 0.0 { -1.0 } else { 1.0 } }
+
+/// Through the surface, over it with everything open, and back.
+fn fly(mut w: world.World, mut s: Fight, dt: f32) {
+    let f = w.prey.all[prey.BIG]
+    s.up -= 9.8 * dt
+    f.pos.y += s.up * dt
+    let along = math.way(f.heading, 0.0)
+    f.pos = math.add(f.pos, math.mul(along, (w.ship.speed + 3.0) * dt))
+    f.climb = std.f32.atan2(s.up, 13.0)
+    f.bank += (0.55 * moonside(w) - f.bank) * math.ease(0.5, dt)
+    f.jaw += (0.9 - f.jaw) * math.ease(0.2, dt)
+    // The pearl opens in the air, unless it was just hit there.
+    if s.since < 1.2 { f.open += (1.0 - f.open) * math.ease(0.18, dt) }
+    prey.flap(mut f, dt)
+    w.prey.all[prey.BIG] = f
+    if s.up < 0.0 && f.pos.y < sea.height(w, f.pos.x, f.pos.z) - 4.0 { go_on(mut s, SKIM) }
+}
+
+/// At dusk it is a great slow glow ahead. It is faster than she is, lets itself be seen and keeps out of reach, and it waits for a ship that turns away.
+pub fn leads(w: world.World, f: prey.Fish, m: prey.Mind, far: f32) -> prey.Aim {
+    let away = math.heading(math.sub(f.pos, w.ship.pos))
+    let keep: f32 = if m.wary { 290.0 } else { 235.0 }
+    let go = prey.Aim { heading: away + std.f32.sin(f.phase * 0.21) * 0.8, deep: -9.0 + 3.0 * std.f32.sin(f.phase * 0.3), speed: 9.0, jaw: 0.0, open: 0.0, nimble: 0.5 }
+    if m.wary { go.deep = -34.0 }
+    // Nearer than it likes: it is simply faster.
+    go.speed = std.f32.lerp(24.0, 4.0, std.f32.smoothstep(keep - 45.0, keep + 60.0, far))
+    if far < keep - 20.0 { go.heading = away }
+    if far > 400.0 {
+        go.heading = away + std.f32.PI
+        go.speed = 21.0
+    }
+    go
+}

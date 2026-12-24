@@ -1,0 +1,285 @@
+// The strait and the stone: where it is, where the rock stands under the sea, and how the coast changes, rises, leans and closes as the act goes on.
+namespace coast
+
+/// The dark the sea drains into.
+pub const VOID: math.V = math.V { x: 0.0, y: -80.0, z: -3150.0 }
+/// The middle of the strait, where a ship goes through.
+pub const STRAIT: math.V = math.V { x: 80.0, y: 0.0, z: -2600.0 }
+/// Where the sea floor is lost.
+const FLOOR: f32 = -230.0
+
+/// A pinnacle: where it stands, how wide its foot is, and how high it reaches.
+@repr(C) @derive(Copy)
+pub struct Stone { pub x: f32, pub z: f32, pub wide: f32, pub top: f32 }
+
+pub const MANY: u64 = 102
+
+/// In groups with open lanes between them. The first ones stand along both sides of the hunting water and are its walls, the last ones are spread over the water
+/// where the hunts begin, broad ones first and then slender spires. Before the strait they stand low, because the sea sinks there in the end, and a ship has to
+/// get out over them.
+pub const STONES: [Stone; 102] = [
+    Stone { x: -150.0, z: -430.0, wide: 105.0, top: -32.0 }
+    Stone { x: -235.0, z: -520.0, wide: 150.0, top: -16.0 }
+    Stone { x: -330.0, z: -690.0, wide: 185.0, top: -16.0 }
+    Stone { x: -300.0, z: -880.0, wide: 160.0, top: -16.0 }
+    Stone { x: -390.0, z: -1060.0, wide: 200.0, top: -13.0 }
+    Stone { x: -330.0, z: -1270.0, wide: 175.0, top: -25.0 }
+    Stone { x: -250.0, z: -1420.0, wide: 130.0, top: -16.0 }
+    Stone { x: -350.0, z: -1590.0, wide: 180.0, top: -18.0 }
+    Stone { x: -260.0, z: -1790.0, wide: 160.0, top: -28.0 }
+    Stone { x: 190.0, z: -470.0, wide: 120.0, top: -16.0 }
+    Stone { x: 290.0, z: -600.0, wide: 170.0, top: -18.0 }
+    Stone { x: 370.0, z: -790.0, wide: 190.0, top: -26.0 }
+    Stone { x: 300.0, z: -1000.0, wide: 165.0, top: -13.0 }
+    Stone { x: 390.0, z: -1180.0, wide: 195.0, top: -28.0 }
+    Stone { x: 310.0, z: -1370.0, wide: 170.0, top: -18.0 }
+    Stone { x: 390.0, z: -1560.0, wide: 185.0, top: -13.0 }
+    Stone { x: 290.0, z: -1760.0, wide: 160.0, top: -27.0 }
+    Stone { x: -30.0, z: -680.0, wide: 70.0, top: -46.0 }
+    Stone { x: 6.0, z: -725.0, wide: 120.0, top: -16.0 }
+    Stone { x: 130.0, z: -830.0, wide: 85.0, top: -40.0 }
+    Stone { x: -92.0, z: -994.0, wide: 165.0, top: -13.0 }
+    Stone { x: -50.0, z: -1085.0, wide: 80.0, top: -29.0 }
+    Stone { x: 86.0, z: -1010.0, wide: 140.0, top: -34.0 }
+    Stone { x: 150.0, z: -1105.0, wide: 95.0, top: -30.0 }
+    Stone { x: -60.0, z: -1290.0, wide: 105.0, top: -16.0 }
+    Stone { x: -10.0, z: -1345.0, wide: 60.0, top: -58.0 }
+    Stone { x: 140.0, z: -1500.0, wide: 95.0, top: -33.0 }
+    Stone { x: -110.0, z: -1600.0, wide: 85.0, top: -38.0 }
+    Stone { x: 60.0, z: -1740.0, wide: 90.0, top: -104.0 }
+    Stone { x: -70.0, z: -1890.0, wide: 100.0, top: -112.0 }
+    Stone { x: 190.0, z: -2010.0, wide: 110.0, top: -112.0 }
+    Stone { x: -240.0, z: -2040.0, wide: 120.0, top: -62.0 }
+    Stone { x: -635.0, z: 210.0, wide: 120.0, top: -15.0 }
+    Stone { x: 360.0, z: 190.0, wide: 140.0, top: -15.0 }
+    Stone { x: -360.0, z: 180.0, wide: 140.0, top: -16.0 }
+    Stone { x: 750.0, z: 175.0, wide: 70.0, top: -26.0 }
+    Stone { x: -90.0, z: 105.0, wide: 85.0, top: -26.0 }
+    Stone { x: 545.0, z: 100.0, wide: 70.0, top: -27.0 }
+    Stone { x: 140.0, z: 90.0, wide: 100.0, top: -13.0 }
+    Stone { x: -510.0, z: 25.0, wide: 70.0, top: -29.0 }
+    Stone { x: 770.0, z: 15.0, wide: 70.0, top: -26.0 }
+    Stone { x: -190.0, z: -45.0, wide: 70.0, top: -26.0 }
+    Stone { x: -770.0, z: -80.0, wide: 70.0, top: -32.0 }
+    Stone { x: 485.0, z: -110.0, wide: 140.0, top: -27.0 }
+    Stone { x: -485.0, z: -140.0, wide: 70.0, top: -26.0 }
+    Stone { x: 110.0, z: -150.0, wide: 165.0, top: -13.0 }
+    Stone { x: 685.0, z: -160.0, wide: 70.0, top: -36.0 }
+    Stone { x: -305.0, z: -210.0, wide: 100.0, top: -14.0 }
+    Stone { x: -100.0, z: -235.0, wide: 85.0, top: -42.0 }
+    Stone { x: 320.0, z: -235.0, wide: 70.0, top: -26.0 }
+    Stone { x: -625.0, z: -240.0, wide: 70.0, top: -42.0 }
+    Stone { x: 745.0, z: -335.0, wide: 85.0, top: -25.0 }
+    Stone { x: -805.0, z: -340.0, wide: 85.0, top: -36.0 }
+    Stone { x: 25.0, z: -360.0, wide: 70.0, top: -25.0 }
+    Stone { x: 435.0, z: -390.0, wide: 120.0, top: -32.0 }
+    Stone { x: -455.0, z: -485.0, wide: 70.0, top: -36.0 }
+    Stone { x: -805.0, z: -540.0, wide: 70.0, top: -32.0 }
+    Stone { x: -630.0, z: -565.0, wide: 85.0, top: -29.0 }
+    Stone { x: 675.0, z: -660.0, wide: 165.0, top: -18.0 }
+    Stone { x: -705.0, z: -755.0, wide: 120.0, top: -36.0 }
+    Stone { x: -575.0, z: -895.0, wide: 70.0, top: -36.0 }
+    Stone { x: -780.0, z: -965.0, wide: 120.0, top: -15.0 }
+    Stone { x: 580.0, z: -980.0, wide: 70.0, top: -26.0 }
+    Stone { x: 740.0, z: -1055.0, wide: 85.0, top: -25.0 }
+    Stone { x: -610.0, z: -1235.0, wide: 70.0, top: -26.0 }
+    Stone { x: -815.0, z: -1235.0, wide: 120.0, top: -16.0 }
+    Stone { x: 585.0, z: -1330.0, wide: 70.0, top: -27.0 }
+    Stone { x: 820.0, z: -1340.0, wide: 185.0, top: -16.0 }
+    Stone { x: -740.0, z: -1450.0, wide: 70.0, top: -42.0 }
+    Stone { x: -560.0, z: -1485.0, wide: 70.0, top: -29.0 }
+    Stone { x: -740.0, z: -1630.0, wide: 100.0, top: -14.0 }
+    Stone { x: 815.0, z: -1640.0, wide: 185.0, top: -13.0 }
+    Stone { x: 310.0, z: -110.0, wide: 55.0, top: -13.0 }
+    Stone { x: -45.0, z: -115.0, wide: 55.0, top: -21.0 }
+    Stone { x: 515.0, z: -250.0, wide: 60.0, top: -13.0 }
+    Stone { x: -425.0, z: -275.0, wide: 60.0, top: -15.0 }
+    Stone { x: 160.0, z: -305.0, wide: 75.0, top: -13.0 }
+    Stone { x: -210.0, z: -305.0, wide: 55.0, top: -21.0 }
+    Stone { x: -325.0, z: -345.0, wide: 65.0, top: -17.0 }
+    Stone { x: 605.0, z: -345.0, wide: 65.0, top: -13.0 }
+    Stone { x: 295.0, z: -360.0, wide: 55.0, top: -13.0 }
+    Stone { x: -510.0, z: -365.0, wide: 65.0, top: -13.0 }
+    Stone { x: 700.0, z: -480.0, wide: 65.0, top: -15.0 }
+    Stone { x: 570.0, z: -480.0, wide: 60.0, top: -13.0 }
+    Stone { x: 20.0, z: -560.0, wide: 75.0, top: -21.0 }
+    Stone { x: 500.0, z: -600.0, wide: 75.0, top: -13.0 }
+    Stone { x: -485.0, z: -655.0, wide: 55.0, top: -13.0 }
+    Stone { x: 150.0, z: -665.0, wide: 65.0, top: -21.0 }
+    Stone { x: -175.0, z: -705.0, wide: 55.0, top: -13.0 }
+    Stone { x: 535.0, z: -720.0, wide: 55.0, top: -13.0 }
+    Stone { x: -550.0, z: -760.0, wide: 75.0, top: -13.0 }
+    Stone { x: -120.0, z: -820.0, wide: 75.0, top: -21.0 }
+    Stone { x: 575.0, z: -835.0, wide: 60.0, top: -13.0 }
+    Stone { x: -455.0, z: -850.0, wide: 60.0, top: -17.0 }
+    Stone { x: 5.0, z: -865.0, wide: 60.0, top: -15.0 }
+    Stone { x: 685.0, z: -875.0, wide: 55.0, top: -21.0 }
+    Stone { x: 455.0, z: -980.0, wide: 55.0, top: -13.0 }
+    Stone { x: 545.0, z: -1110.0, wide: 65.0, top: -15.0 }
+    Stone { x: -200.0, z: -1120.0, wide: 55.0, top: -21.0 }
+    Stone { x: 50.0, z: -1205.0, wide: 75.0, top: -13.0 }
+    Stone { x: 200.0, z: -1240.0, wide: 75.0, top: -17.0 }
+    Stone { x: 120.0, z: -1360.0, wide: 75.0, top: -17.0 }
+]
+
+/// The lip of the wall under the hooks, x and z, from left around the back of the strait to right, as web/view/coast/jaw.js has it. Rock lies behind it.
+const LIP: [[f32; 2]; 24] = [
+    [-1560.0, -2690.0], [-1270.0, -2370.0], [-980.0, -2235.0], [-720.0, -2195.0], [-480.0, -2215.0], [-318.0, -2320.0], [-228.0, -2490.0], [-206.0, -2680.0]
+    [-204.0, -2870.0], [-184.0, -3060.0], [-140.0, -3230.0], [-44.0, -3370.0], [100.0, -3392.0], [226.0, -3310.0], [318.0, -3170.0], [374.0, -3000.0]
+    [398.0, -2820.0], [396.0, -2640.0], [416.0, -2490.0], [530.0, -2410.0], [720.0, -2380.0], [960.0, -2390.0], [1260.0, -2460.0], [1570.0, -2700.0]
+]
+/// How high the lip stands in the morning. The deck of a ship with a keel of three meters goes over it, a sealed one does not.
+const LIP_TOP: f32 = -10.0
+
+@repr(C) @derive(Copy)
+pub struct Coast {
+    /// 0 stone to 1 the small wrong things.
+    pub change: f32 = 0.0
+    pub rise: f32 = 0.0
+    pub lean: f32 = 0.0
+    /// The tips meeting.
+    pub close: f32 = 0.0
+    /// How hard the sea runs into the dark.
+    pub drain: f32 = 0.0
+}
+
+pub fn start(mut w: world.World) { settle(mut w) }
+
+/// The small wrong things come during the quiet and are all there at first light.
+pub fn changing(beat: u32, part: f32) -> f32 { if beat < act.QUIET { 0.0 } else if beat == act.QUIET { std.f32.smoothstep(0.0, 0.8, part) } else { 1.0 } }
+
+/// It lets go with a jerk of a few meters, is slow to follow, and then nothing holds it.
+pub fn rising(beat: u32, part: f32) -> f32 {
+    if beat < act.RISE { return 0.0 }
+    if beat > act.RISE { return 1.0 }
+    let jerk = 0.016 * std.f32.smoothstep(0.0, 0.035, part)
+    let lift = std.f32.smoothstep(0.06, 1.0, part)
+    jerk + (1.0 - jerk) * lift * (0.42 + 0.58 * lift)
+}
+
+/// The sides begin to come over when they are well out of the sea. They are still coming when the rest has stopped.
+pub fn leaning(beat: u32, part: f32) -> f32 {
+    if beat < act.RISE { return 0.0 }
+    if beat == act.RISE { return 0.94 * std.f32.smoothstep(0.30, 1.05, part) }
+    if beat == act.RESCUE { return 0.94 + 0.06 * part }
+    1.0
+}
+
+pub fn draining(beat: u32, part: f32) -> f32 {
+    if beat < act.RISE { return 0.0 }
+    if beat == act.RISE { return 0.35 * std.f32.smoothstep(0.5, 1.0, part) }
+    if beat == act.RESCUE { return 0.35 + 0.65 * std.f32.smoothstep(0.0, 0.8, part) }
+    1.0
+}
+
+pub fn closing(beat: u32, part: f32) -> f32 { if beat < act.CLOSING { 0.0 } else { std.f32.smoothstep(0.06, 0.92, part) } }
+
+/// Where everything stands at this point of the act, a function of the beat and its part alone.
+pub fn settle(mut w: world.World) {
+    let beat = w.act.beat
+    let part = w.act.part
+    w.coast.change = changing(beat, part)
+    w.coast.rise = rising(beat, part)
+    w.coast.lean = leaning(beat, part)
+    w.coast.drain = draining(beat, part)
+    w.coast.close = closing(beat, part)
+}
+
+pub fn step(mut w: world.World, _dt: f32) { settle(mut w) }
+
+/// How far a pinnacle reaches from its middle at a height. web/view/coast/floor.js sculpts the same flank.
+fn flank(s: Stone, y: f32) -> f32 {
+    let down = std.f32.clamp((s.top - y) / (s.top - FLOOR), 0.0, 1.0)
+    s.wide * (0.48 * std.f32.sqrt(std.f32.sqrt(down)) + 0.52 * down * down)
+}
+
+/// Meters from the lip of the wall, less than 0 over the rock behind it, and which way open blood lies.
+fn wall(x: f32, z: f32) -> math.V {
+    let near: f32 = 1000000.0
+    let best = math.v(0.0, 0.0, 1.0)
+    for i in 0..23 {
+        let ax = LIP[i][0]
+        let az = LIP[i][1]
+        let bx = LIP[i + 1][0] - ax
+        let bz = LIP[i + 1][1] - az
+        let along = std.f32.clamp(((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz), 0.0, 1.0)
+        let dx = x - ax - bx * along
+        let dz = z - az - bz * along
+        let far = std.f32.hypot(dx, dz)
+        if far < near {
+            near = far
+            let long = std.f32.hypot(bx, bz)
+            // Open blood lies to the right of the one who walks the lip from its left end.
+            let side = dz * bx - dx * bz
+            best = math.v(0.0 - bz / long, if side < 0.0 { 0.0 - far } else { far }, bx / long)
+        }
+    }
+    best
+}
+
+/// How high the rock reaches at a place: the floor, a pinnacle's flank, or the land behind the lip of the wall.
+pub fn ground(x: f32, z: f32) -> f32 {
+    let high = FLOOR
+    for s in STONES {
+        if (x - s.x).abs() >= s.wide || (z - s.z).abs() >= s.wide { continue }
+        let far = std.f32.hypot(x - s.x, z - s.z)
+        if far >= s.wide { continue }
+        // The height at which the flank is that wide.
+        let low = FLOOR
+        let top = s.top
+        for _ in 0..9 {
+            let middle = (low + top) * 0.5
+            if flank(s, middle) > far { low = middle } else { top = middle }
+        }
+        high = std.f32.max(high, low)
+    }
+    if z < -2100.0 {
+        let past = wall(x, z).y
+        if past < 0.0 { high = std.f32.max(high, LIP_TOP) }
+    }
+    high
+}
+
+/// Which way to slip aside from the rock near a place. 0 in open blood, 1 long at its face, and more inside it, so nothing gets through and nothing stands still.
+pub fn aside(p: math.V, room: f32) -> math.V {
+    let out = math.v(0.0, 0.0, 0.0)
+    for s in STONES {
+        // Under the open sea the highest stand 13 deep. Whoever is on the surface goes over them and feels nothing.
+        if p.y > s.top + 8.0 { continue }
+        let dx = p.x - s.x
+        let dz = p.z - s.z
+        if dx.abs() > s.wide + room || dz.abs() > s.wide + room { continue }
+        let far = std.f32.max(std.f32.hypot(dx, dz), 0.1)
+        let past = far - flank(s, std.f32.min(p.y, s.top - 4.0))
+        let press = pressed(past, room)
+        if press > 0.0 { out = math.add(out, math.v(dx / far * press, 0.0, dz / far * press)) }
+    }
+    if p.z < -2100.0 && p.y < LIP_TOP - 4.0 {
+        let face = wall(p.x, p.z)
+        let press = pressed(face.y, room)
+        out = math.add(out, math.v(face.x * press, 0.0, face.z * press))
+    }
+    out
+}
+
+fn pressed(past: f32, room: f32) -> f32 {
+    if past >= room { return 0.0 }
+    let near = 1.0 - std.f32.max(past, 0.0) / room
+    near * near + std.f32.clamp((0.0 - past) / 12.0, 0.0, 1.6)
+}
+
+pub fn show(mut w: world.World) {
+    w.view.change = w.coast.change
+    w.view.rise = w.coast.rise
+    w.view.lean = w.coast.lean
+    w.view.close = w.coast.close
+    w.view.drain = w.coast.drain
+    w.view.void_pos = math.row(VOID)
+    for i in 0..MANY {
+        let s = STONES[i]
+        w.view.stones[i * 4] = s.x
+        w.view.stones[i * 4 + 1] = s.z
+        w.view.stones[i * 4 + 2] = s.wide
+        w.view.stones[i * 4 + 3] = s.top
+    }
+}

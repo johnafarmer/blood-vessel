@@ -1,0 +1,114 @@
+// The beats of the act, in order, and what ends each one. A beat ends when the player has done what it asks, never by a timer alone, and never by something
+// that can be used up before the beat begins: what was taken is counted by its kind, and whatever a beat needs is brought by the beat itself.
+namespace act
+
+pub const MORNING: u32 = 0
+pub const FIRST: u32 = 1
+pub const SCHOOL: u32 = 2
+pub const DUSK: u32 = 3
+pub const NIGHT: u32 = 4
+pub const QUIET: u32 = 5
+pub const PASSAGE: u32 = 6
+pub const RISE: u32 = 7
+pub const RESCUE: u32 = 8
+pub const CLOSING: u32 = 9
+/// Seconds the coast takes to rise, the pull takes to win, and the dark takes to close.
+pub const RISING: f32 = 25.0
+pub const HOLDING: f32 = 100.0
+pub const SHUTTING: f32 = 26.0
+/// The hour the moon stands clear of the sea and the big one turns.
+const DARK: f32 = 20.6
+/// How far from the strait the ship is when it begins to rise: both hooks stand whole in front of her then.
+pub const BEFORE: f32 = 1100.0
+/// The hour at which that happens, with the sun well up.
+pub const LIGHT: f32 = 30.57
+/// How near the dark she is once the pull has won.
+const TAKEN: f32 = 1000.0
+
+@repr(C) @derive(Copy)
+pub struct Act {
+    pub beat: u32 = 0
+    /// Seconds in this beat.
+    pub since: f32 = 0.0
+    /// 0 to 1 through it.
+    pub part: f32 = 0.0
+    pub pearls: u32 = 0
+    /// Pearls aboard of each kind of prey.
+    taken: [u32; 5] = [0; 5]
+    /// Seconds since the last pearl came aboard.
+    pub pearl_new: f32 = 0.0
+    /// Seconds sailed in the morning.
+    sailed: f32 = 0.0
+}
+
+pub fn start(mut w: world.World) { w.act.pearl_new = 1000.0 }
+
+/// Begins a beat, from whatever came before.
+pub fn enter(mut w: world.World, beat: u32) {
+    w.act.beat = beat
+    w.act.since = 0.0
+    w.act.part = 0.0
+    prey.release(mut w, beat)
+    boats.enter(mut w, beat)
+    if beat == RISE { ship.blow(mut w, 0.7) }
+}
+
+/// A pearl is aboard.
+pub fn pearl(mut w: world.World, kind: u32) {
+    w.act.pearls += 1
+    w.act.taken[kind.to_u64()] += 1
+    w.act.pearl_new = 0.0
+}
+
+/// How far the ship is from the strait.
+pub fn strait(w: world.World) -> f32 { std.f32.hypot(w.ship.pos.x - coast.STRAIT.x, w.ship.pos.z - coast.STRAIT.z) }
+
+/// The beats in which something is hunted.
+pub fn hunting(w: world.World) -> bool { w.act.beat == FIRST || w.act.beat == SCHOOL || w.act.beat == NIGHT }
+
+pub fn step(mut w: world.World, dt: f32) {
+    w.act.since += dt
+    w.act.pearl_new = std.f32.min(w.act.pearl_new + dt, 1000.0)
+    if w.act.beat == MORNING && w.ship.speed > 2.0 { w.act.sailed += dt }
+    let done = progress(w)
+    w.act.part = std.f32.clamp(done, w.act.part, 1.0)
+    if done >= 1.0 && w.act.beat < CLOSING && !w.posed { enter(mut w, w.act.beat + 1) }
+}
+
+/// How far the beat has come. At 1 it is over.
+fn progress(w: world.World) -> f32 {
+    let a = w.act
+    if a.beat == MORNING { return a.sailed / 60.0 }
+    if a.beat == FIRST { return a.taken[1].to_f32() }
+    if a.beat == SCHOOL { return a.taken[2].to_f32() / 2.0 }
+    if a.beat == DUSK {
+        // The night has fallen, and she has kept up with the light under the swell. It waits for her, so this comes to everybody who sails.
+        let big = w.prey.all[prey.BIG]
+        let near = big.kind != 3 || math.away(big.pos, w.ship.pos) < 480.0
+        let late = (w.clock.hour - 17.0) / (DARK - 17.0)
+        return if near { late } else { std.f32.min(late, 0.99) }
+    }
+    if a.beat == NIGHT { return a.taken[3].to_f32() }
+    if a.beat == QUIET { return (w.clock.hour - 26.0) / 3.3 }
+    if a.beat == PASSAGE {
+        // She is there, the sun is up, and the strait lies ahead of her. Somebody who will not look at it is not waited for.
+        let near = std.f32.clamp(1.0 - (strait(w) - BEFORE) / 1100.0, 0.0, 1.0)
+        let there = (strait(w) - BEFORE).abs() < 26.0 && w.clock.hour > LIGHT
+        let ahead = math.near(math.heading(math.sub(coast.STRAIT, w.ship.pos)) - w.ship.heading).abs() < 0.16 && w.ship.turning.abs() < 0.07
+        return if there && (ahead || w.clock.hour > LIGHT + 0.09) { 1.0 } else { std.f32.min(near, 0.99) }
+    }
+    if a.beat == RISE { return a.since / RISING }
+    if a.beat == RESCUE {
+        // The pull grows until it has her, wherever she is.
+        let far = std.f32.hypot(w.ship.pos.x - coast.VOID.x, w.ship.pos.z - coast.VOID.z)
+        return if far < TAKEN { a.since / HOLDING } else { std.f32.min(a.since / HOLDING, 0.995) }
+    }
+    a.since / SHUTTING
+}
+
+pub fn show(mut w: world.World) {
+    w.view.beat = w.act.beat.to_f32()
+    w.view.beat_part = w.act.part
+    w.view.pearls = w.act.pearls.to_f32()
+    w.view.pearl_new = w.act.pearl_new
+}

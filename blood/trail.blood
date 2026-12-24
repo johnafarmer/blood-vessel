@@ -1,0 +1,207 @@
+// The glowing trail: where the followed one really swam, newest first, always leading from near the ship to it. Each hunted one leaves its own, and the one
+// that is followed is seen. Four of the tiny ones leave lesser trails.
+namespace trail
+
+const POINTS: u64 = 256
+const EVERY: f32 = 0.2
+const LESSER: u64 = 4
+const SHORT: u64 = 32
+
+@repr(C)
+pub struct Trail {
+    /// A row of places for each hunted one.
+    at: [math.V; 1024] = [math.V {}; 1024]
+    lesser: [math.V; 128] = [math.V {}; 128]
+    /// How far each row passes from the ship at its nearest.
+    away: [f32; 4] = [0.0; 4]
+    /// Whose trail is seen, counted from 1. 0 for none.
+    of: u32 = 0
+    clock: f32 = 0.0
+    seen: f32 = 0.0
+    /// The hunt has begun, and the way the hunted one came is still to be drawn once she is down there.
+    due: bool = false
+}
+
+pub fn start(mut w: world.World) { for k in 0..LESSER { fresh(mut w, k) } }
+
+/// How far the ship is from one's trail.
+pub fn away(w: world.World, i: u64) -> f32 { w.trail.away[i] }
+
+/// A lesser trail that begins where its swimmer is.
+fn fresh(mut w: world.World, k: u64) {
+    let f = w.prey.all[prey.HUNTED + k]
+    let back = math.way(f.heading, 0.0)
+    for i in 0..SHORT { w.trail.lesser[k * SHORT + i] = math.sub(f.pos, math.mul(back, i.to_f32() * EVERY * 4.5)) }
+}
+
+/// The trail of one that comes swimming straight from behind.
+pub fn behind(mut w: world.World, i: u64) {
+    let f = w.prey.all[i]
+    let back = math.way(f.heading, 0.0)
+    for p in 0..POINTS { w.trail.at[i * POINTS + p] = math.sub(f.pos, math.mul(back, p.to_f32() * 1.6)) }
+    w.trail.away[i] = 0.0
+}
+
+/// The way it came, seen from the wheel: near and broad along the port rail, forward across the view, and up to where it is. Places on the ship, the nearest last.
+const CAME: [math.V; 12] = [
+    math.V { x: 8.6, y: 23.5, z: -57.0 }
+    math.V { x: -4.0, y: 21.0, z: -60.0 }
+    math.V { x: -6.0, y: 16.4, z: -52.0 }
+    math.V { x: 9.0, y: 13.9, z: -41.0 }
+    math.V { x: 3.0, y: 11.6, z: -30.0 }
+    math.V { x: -7.5, y: 11.2, z: -22.0 }
+    math.V { x: -12.5, y: 11.0, z: -14.0 }
+    math.V { x: -13.4, y: 9.4, z: -7.0 }
+    math.V { x: -12.6, y: 7.8, z: -1.0 }
+    math.V { x: -12.0, y: 6.8, z: 5.0 }
+    math.V { x: -12.5, y: 5.6, z: 12.0 }
+    math.V { x: -14.0, y: 4.0, z: 22.0 }
+]
+/// Where the one in the painting is.
+const HEAD: math.V = math.V { x: 27.0, y: 20.0, z: -52.0 }
+
+/// A place of that way. Near the ship it is always the same, and the further out the more it reaches for the one that swims, in wider curves.
+fn came(at: math.V, k: u64) -> math.V {
+    if k == 0 { return at }
+    let c = CAME[k - 1]
+    let far = std.f32.max(1.0 - k.to_f32() / 8.0, 0.0)
+    let wide = 1.0 + std.f32.clamp(math.long(at) / 60.0 - 1.0, 0.0, 2.2) * std.f32.min(far * 1.6, 1.0)
+    math.add(math.v(c.x * wide, c.y, c.z), math.mul(math.sub(at, HEAD), far))
+}
+
+/// Lays the way one came as that S, smoothly through its places, around the stone and under the surface.
+fn paint(mut w: world.World, i: u64) {
+    let flat = math.lie(w.ship.heading, 0.0, 0.0)
+    let at = math.turn(math.back(flat), math.sub(w.prey.all[i].pos, w.ship.pos))
+    for p in 0..POINTS {
+        let t = p.to_f32() / 255.0 * 11.999
+        let k = std.f32.floor(t)
+        let f = t - k
+        let n = k.to_u64()
+        let b = came(at, n)
+        let c = came(at, n + 1)
+        let a = if n == 0 { b } else { came(at, n - 1) }
+        let d = if n == 11 { c } else { came(at, n + 2) }
+        let one = math.mul(math.sub(c, a), 0.5)
+        let two = math.sub(math.add(a, math.mul(c, 2.0)), math.add(math.mul(b, 2.5), math.mul(d, 0.5)))
+        let three = math.add(math.mul(math.sub(b, c), 1.5), math.mul(math.sub(d, a), 0.5))
+        let spot = math.add(w.ship.pos, math.turn(flat, math.add(b, math.mul(math.add(one, math.mul(math.add(two, math.mul(three, f)), f)), f))))
+        spot.y = std.f32.min(spot.y, -3.0)
+        // At dusk the way on is up: from wherever she is, it climbs to just under the surface.
+        if w.act.beat == act.DUSK { spot.y = std.f32.lerp(std.f32.max(spot.y, -7.0), spot.y, std.f32.smoothstep(4.5, 9.5, t)) }
+        w.trail.at[i * POINTS + p] = math.add(spot, math.mul(coast.aside(spot, 10.0), 10.0))
+    }
+    // Where stone pushed it aside there is no corner: nothing that swims turns on the spot.
+    for _ in 0..4 { for p in 7..(POINTS - 7) {
+        let at = i * POINTS + p
+        w.trail.at[at] = math.mul(math.add(math.add(w.trail.at[at - 7], w.trail.at[at]), w.trail.at[at + 7]), 0.33333334)
+    } }
+    w.trail.away[i] = 0.0
+}
+
+/// A hunt begins: the way the next one came is drawn as soon as she is down there with it.
+pub fn redraw(mut w: world.World) { w.trail.due = true }
+
+/// Lays the trail of one that swam from the ship's side to where it is, in a broad S around the stone.
+fn lay(mut w: world.World, i: u64) {
+    let to = w.prey.all[i].pos
+    let from = math.add(w.ship.pos, math.add(math.mul(math.way(w.ship.heading - 0.9, 0.0), 26.0), math.v(0.0, -4.0, 0.0)))
+    let along = math.unit(math.sub(from, to))
+    let side = math.unit(math.cross(along, math.UP))
+    let wide = math.away(from, to) * 0.22
+    for p in 0..POINTS {
+        let t = p.to_f32() / 255.0
+        let bend = std.f32.sin(t * std.f32.TAU) * wide * std.f32.min(t * 4.0, 1.0) * (0.5 + t)
+        let rise = std.f32.sin(t * 9.0) * wide * 0.10 * (1.0 - t)
+        let spot = math.add(math.mix(to, from, t), math.add(math.mul(side, bend), math.v(0.0, rise, 0.0)))
+        spot.y = std.f32.min(spot.y, -3.0)
+        if !w.posed { spot = math.add(spot, math.mul(coast.aside(spot, 14.0), 14.0)) }
+        w.trail.at[i * POINTS + p] = spot
+    }
+    w.trail.away[i] = 0.0
+}
+
+/// Lays it and shows it at once.
+pub fn settle(mut w: world.World, i: u64) {
+    lay(mut w, i)
+    if w.posed {
+        w.trail.of = i.to_u32() + 1
+        w.trail.seen = 1.0
+    }
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    // One trail fades before the next is seen.
+    let i = prey.target(w)
+    let want: u32 = if i < prey.HUNTED { i.to_u32() + 1 } else { 0 }
+    if w.trail.of != want && w.trail.seen <= 0.0 { w.trail.of = want }
+    let on = w.trail.of != 0 && w.trail.of == want
+    // At dusk it is seen from the deck. In the other hunts it comes into view as she comes down.
+    let there = i < prey.HUNTED && !w.posed && (w.fold.depth > 13.0 || w.act.beat == act.DUSK)
+    if w.trail.due && there {
+        on = false
+        if w.trail.seen <= 0.0 && w.trail.of == want {
+            paint(mut w, i)
+            w.trail.due = false
+        }
+    }
+    w.trail.seen = math.toward(w.trail.seen, math.yes(on), dt / (if on { 2.0 } else { 0.7 }))
+    if w.posed && i < prey.HUNTED { lay(mut w, i) }
+    w.trail.clock += dt
+    if w.trail.clock < EVERY { return }
+    w.trail.clock -= EVERY
+    for k in 0..prey.HUNTED { if prey.alive(w, k) && !w.posed { grow(mut w, k) } }
+    for k in 0..LESSER {
+        let now = w.prey.all[prey.HUNTED + k].pos
+        // One that was put somewhere else begins again.
+        if math.away(now, w.trail.lesser[k * SHORT]) > 12.0 { fresh(mut w, k) }
+        let p = SHORT - 1
+        while p > 0 {
+            w.trail.lesser[k * SHORT + p] = w.trail.lesser[k * SHORT + p - 1]
+            p -= 1
+        }
+        w.trail.lesser[k * SHORT] = now
+    }
+}
+
+/// One more place at the head of a trail, and how near the ship it all is.
+fn grow(mut w: world.World, i: u64) {
+    let from = i * POINTS
+    let p = POINTS - 1
+    let near: f32 = 1000000.0
+    while p > 0 {
+        let at = w.trail.at[from + p - 1]
+        w.trail.at[from + p] = at
+        near = std.f32.min(near, math.away(at, w.ship.pos))
+        p -= 1
+    }
+    w.trail.at[from] = w.prey.all[i].pos
+    w.trail.away[i] = near
+}
+
+pub fn show(mut w: world.World) {
+    w.view.trail_len = if w.trail.of != 0 { 256.0 } else { 0.0 }
+    let from = if w.trail.of != 0 { (w.trail.of.to_u64() - 1) * POINTS } else { 0 }
+    let dusk = w.act.beat == act.DUSK
+    for p in 0..POINTS {
+        let at = w.trail.at[from + p]
+        let rich = if dusk { std.f32.lerp(0.55, 1.0, std.f32.smoothstep(-26.0, -10.0, at.y)) } else { 1.0 }
+        // It thins toward its end and does not stop short.
+        let end = 1.0 - std.f32.smoothstep(215.0, 255.0, p.to_f32())
+        w.view.trail[p * 4] = at.x
+        w.view.trail[p * 4 + 1] = at.y
+        w.view.trail[p * 4 + 2] = at.z
+        w.view.trail[p * 4 + 3] = w.trail.seen * rich * (1.0 - 0.45 * p.to_f32() / 255.0) * (if w.posed { 1.0 } else { end })
+    }
+    for k in 0..LESSER {
+        w.view.lesser_len[k] = 32.0
+        for i in 0..SHORT {
+            let at = w.trail.lesser[k * SHORT + i]
+            let to = (k * SHORT + i) * 4
+            w.view.lesser[to] = at.x
+            w.view.lesser[to + 1] = at.y
+            w.view.lesser[to + 2] = at.z
+            w.view.lesser[to + 3] = 1.0 - i.to_f32() / 31.0
+        }
+    }
+}

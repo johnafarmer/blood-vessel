@@ -1,0 +1,103 @@
+// The one short line that teaches a control, at the moment it is useful. Each is shown once and is gone as soon as it has been used.
+namespace say
+
+// The lines of web/ui/words.js.
+const STEER: u64 = 1
+const SAIL: u64 = 2
+const OUTSIDE: u64 = 3
+const DIVE: u64 = 4
+const FOLLOW: u64 = 5
+const DEEPER: u64 = 6
+const THROW: u64 = 7
+const SURFACE: u64 = 8
+const LINE: u64 = 9
+const DAYLIGHT: u64 = 10
+const LOOK: u64 = 11
+/// What the morning teaches, in this order.
+const MORNING: [u64; 4] = [STEER, LOOK, SAIL, OUTSIDE]
+
+@repr(C) @derive(Copy)
+pub struct Say {
+    done: [bool; 12] = [false; 12]
+    pub line: u64 = 0
+    seen: f32 = 0.0
+    /// Seconds the line has been there.
+    since: f32 = 0.0
+    /// Seconds until the next line may come.
+    rest: f32 = 0.0
+    /// Radians the hand has turned the view.
+    turned: f32 = 0.0
+}
+
+pub fn start(mut _w: world.World) {}
+
+/// The line that would help now, or 0.
+fn wanted(w: world.World) -> u64 {
+    let s = w.say
+    let beat = w.act.beat
+    if beat == act.MORNING && w.act.since > 3.0 {
+        for i in MORNING { if !s.done[i] { return i } }
+    }
+    if beat == act.FIRST {
+        // The glimmer goes by first.
+        if !w.fold.down { return if w.act.since > 4.0 { DIVE } else { 0 } }
+        let i = prey.target(w)
+        if !fold.sealed(w) || i >= prey.HUNTED { return 0 }
+        if !s.done[FOLLOW] { return FOLLOW }
+        if !s.done[DEEPER] && w.fold.depth > 24.0 { return DEEPER }
+        if w.prey.all[i].glint > 0.5 || math.away(w.prey.all[i].pos, w.ship.pos) < 95.0 { return THROW }
+    }
+    // The first quiet moment of the dusk, for somebody who is still down there and would miss it.
+    if beat == act.DUSK && w.fold.down && w.act.since > 3.0 && w.act.pearl_new > 3.0 { return SURFACE }
+    if beat == act.RESCUE {
+        if harpoon.load(w) > 0.0 { return DAYLIGHT }
+        for i in 0..boats.ALL { if boats.adrift(w, i) && math.away(w.boats.all[i].pos, w.ship.pos) < 150.0 { return LINE } }
+    }
+    0
+}
+
+/// Whether the player has just done what a line asks for.
+fn used(w: world.World, line: u64) -> bool {
+    if line == STEER { return w.hands.steer != 0.0 }
+    if line == SAIL { return w.hands.trim != 0.0 }
+    // More than the hand trembles.
+    if line == LOOK { return w.say.turned > 0.05 }
+    if line == OUTSIDE { return w.hands.swap }
+    if line == DIVE { return w.fold.down }
+    if line == DEEPER { return fold.sealed(w) && (w.hands.down || w.hands.up) }
+    if line == THROW { return w.hands.fire }
+    if line == LINE { return w.act.beat == act.RESCUE && w.hands.fire }
+    if line == SURFACE { return w.act.beat >= act.SCHOOL && ((!w.fold.down && w.fold.depth > 3.0) || (w.act.beat == act.DUSK && w.hands.up)) }
+    false
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    w.say.since += dt
+    w.say.rest = std.f32.max(w.say.rest - dt, 0.0)
+    w.say.turned = std.f32.min(w.say.turned + w.hands.turn_x.abs() + w.hands.turn_y.abs(), 1.0)
+    // What somebody does by themselves needs no line any more.
+    for i in STEER..(LOOK + 1) { if !w.say.done[i] && used(w, i) { w.say.done[i] = true } }
+    // These two are read and not done.
+    let line = w.say.line
+    if (line == FOLLOW || line == DAYLIGHT) && w.say.since > 6.5 { w.say.done[line] = true }
+    // And whoever stays down on purpose is asked once and left alone.
+    if (line == DEEPER || line == SURFACE) && w.say.since > 9.0 { w.say.done[line] = true }
+    let want = wanted(w)
+    if want != 0 && w.say.done[want] { want = 0 }
+    // One line fades, and a breath later the next one comes.
+    if want != line && w.say.seen <= 0.0 {
+        if line != 0 { w.say.rest = 0.9 }
+        w.say.line = 0
+        if want != 0 && w.say.rest <= 0.0 {
+            w.say.line = want
+            w.say.since = 0.0
+        }
+    }
+    let on = w.say.line != 0 && w.say.line == want
+    w.say.seen = math.toward(w.say.seen, math.yes(on), dt / (if on { 0.7 } else { 0.45 }))
+}
+
+pub fn show(mut w: world.World) {
+    w.view.say = w.say.line.to_f32()
+    w.view.say_seen = std.f32.smoothstep(0.0, 1.0, w.say.seen)
+}

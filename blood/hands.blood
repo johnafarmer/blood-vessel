@@ -1,0 +1,84 @@
+// What the player's hands do. The page tells of keys, looks and clicks whenever they come; a step takes what has gathered since the last one.
+namespace hands
+
+pub const PORT: u64 = 0
+pub const STARBOARD: u64 = 1
+pub const MORE: u64 = 2
+pub const LESS: u64 = 3
+pub const DOWN: u64 = 4
+pub const UP: u64 = 5
+pub const SWAP: u64 = 6
+/// Down while a hand is on the view, so nothing else turns it.
+pub const LOOK: u64 = 7
+
+@repr(C) @derive(Copy)
+pub struct Hands {
+    held: [bool; 8] = [false; 8]
+    /// How far a thumb or a stick turns the wheel and trims the sails, until it says otherwise.
+    lean_x: f32 = 0.0
+    lean_y: f32 = 0.0
+    // Gathered, for the next step.
+    look_x: f32 = 0.0
+    look_y: f32 = 0.0
+    clicks: u32 = 0
+    downs: u32 = 0
+    swaps: u32 = 0
+    // What this step sees.
+    /// -1 to 1, to starboard.
+    pub steer: f32 = 0.0
+    /// -1 to 1, more sail.
+    pub trim: f32 = 0.0
+    pub down: bool = false
+    pub up: bool = false
+    /// A hand is on the view.
+    pub looks: bool = false
+    pub turn_x: f32 = 0.0
+    pub turn_y: f32 = 0.0
+    pub fire: bool = false
+    pub dive: bool = false
+    pub swap: bool = false
+}
+
+pub fn key(mut h: Hands, which: u64, on: bool) {
+    if which >= 8 { return }
+    if on && !h.held[which] {
+        if which == DOWN { h.downs += 1 }
+        if which == SWAP { h.swaps += 1 }
+    }
+    h.held[which] = on
+}
+
+pub fn look(mut h: Hands, yaw: f32, pitch: f32) {
+    h.look_x += yaw
+    h.look_y += pitch
+}
+
+/// -1 to 1 each, to starboard and more sail. It stays until it is set again.
+pub fn lean(mut h: Hands, steer: f32, trim: f32) {
+    h.lean_x = std.f32.clamp(steer, -1.0, 1.0)
+    h.lean_y = std.f32.clamp(trim, -1.0, 1.0)
+}
+
+pub fn click(mut h: Hands) { h.clicks = std.num.min(h.clicks + 1, 2) }
+
+/// One key against the other, and what a thumb or a stick adds.
+fn pair(h: Hands, less: u64, more: u64, lean: f32) -> f32 { std.f32.clamp(math.yes(h.held[more]) - math.yes(h.held[less]) + lean, -1.0, 1.0) }
+
+pub fn step(mut w: world.World, _dt: f32) {
+    w.hands.steer = pair(w.hands, PORT, STARBOARD, w.hands.lean_x)
+    w.hands.trim = pair(w.hands, LESS, MORE, w.hands.lean_y)
+    w.hands.down = w.hands.held[DOWN]
+    w.hands.up = w.hands.held[UP]
+    w.hands.looks = w.hands.held[LOOK]
+    w.hands.turn_x = w.hands.look_x
+    w.hands.turn_y = w.hands.look_y
+    w.hands.look_x = 0.0
+    w.hands.look_y = 0.0
+    // Quick presses are kept in a row, one to a step, so none is lost between two frames.
+    w.hands.fire = w.hands.clicks > 0
+    w.hands.dive = w.hands.downs > 0
+    w.hands.swap = w.hands.swaps > 0
+    if w.hands.fire { w.hands.clicks -= 1 }
+    if w.hands.dive { w.hands.downs -= 1 }
+    if w.hands.swap { w.hands.swaps -= 1 }
+}

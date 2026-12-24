@@ -1,0 +1,48 @@
+// Which sound is due and how loud. Hits are counted, and the page plays one each time a count goes up.
+namespace cues
+
+@repr(C) @derive(Copy)
+pub struct Cues {
+    seals: u32 = 0
+    jaws: u32 = 0
+    jaw_loud: f32 = 0.0
+    was_sealed: bool = false
+    was_beat: u32 = 0
+    was_close: f32 = 0.0
+}
+
+pub fn start(mut w: world.World) { settle(mut w) }
+
+/// Takes everything as it is, without a sound.
+pub fn settle(mut w: world.World) {
+    w.cues.was_sealed = fold.sealed(w)
+    w.cues.was_beat = w.act.beat
+    w.cues.was_close = w.coast.close
+}
+
+pub fn step(mut w: world.World, _dt: f32) {
+    if fold.sealed(w) && !w.cues.was_sealed { w.cues.seals += 1 }
+    if w.act.beat == act.RISE && w.cues.was_beat != act.RISE {
+        w.cues.jaws += 1
+        w.cues.jaw_loud = 1.0
+    }
+    // Once more, further off, as the tips meet.
+    if w.coast.close >= 0.6 && w.cues.was_close < 0.6 {
+        w.cues.jaws += 1
+        w.cues.jaw_loud = 0.45
+    }
+    settle(mut w)
+}
+
+pub fn show(mut w: world.World) {
+    let under = std.f32.smoothstep(-1.0, 3.0, sea.height(w, w.eye.pos.x, w.eye.pos.z) - w.eye.pos.y)
+    // In the end everything ebbs away.
+    let left = if w.act.beat == act.CLOSING { 1.0 - std.f32.smoothstep(0.70, 0.98, w.act.part) } else { 1.0 }
+    w.view.loud_surface = std.f32.cos(under * std.f32.HALF_PI) * left
+    w.view.loud_deep = std.f32.sin(under * std.f32.HALF_PI) * left
+    w.view.cue_harpoon = w.harpoon.fired.to_f32()
+    w.view.cue_hit = w.harpoon.struck.to_f32()
+    w.view.cue_seal = w.cues.seals.to_f32()
+    w.view.cue_jaw = w.cues.jaws.to_f32()
+    w.view.jaw_loud = w.cues.jaw_loud
+}

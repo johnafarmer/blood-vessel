@@ -1,0 +1,98 @@
+// The whole world, on the heap. It is large, so these need `blood test --release`, and each test hands it to a function of its own instead of reading
+// `room[0]` over and over, which would put copies of it on the stack.
+namespace world_tests
+
+@inline(never)
+priv fn begun(seed: u32) -> Vec<world.World> {
+    let room = Vec.with_capacity<world.World>(1)
+    room.push(world.World {})
+    world.start(mut room[0], seed)
+    room
+}
+
+priv fn go(mut w: world.World, seconds: f32) { for _ in 0..(seconds * 60.0).to_u64() { world.step(mut w, world.STEP) } }
+
+priv fn sails(mut w: world.World) {
+    let was = w.clock.hour
+    for _ in 0..30 {
+        go(mut w, 0.5)
+        assert w.clock.hour >= was
+        was = w.clock.hour
+    }
+    assert w.ship.speed > 8.0
+    assert w.ship.pos.z < -120.0
+    // She lies on the sea and not over or under it.
+    assert (w.ship.pos.y - sea.height(w, w.ship.pos.x, w.ship.pos.z)).abs() < 2.5
+}
+
+test "she sails by herself, and the hour only goes forward" {
+    let room = begun(7)
+    sails(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn folds(mut w: world.World) {
+    hands.key(mut w.hands, hands.DOWN, true)
+    go(mut w, 0.1)
+    hands.key(mut w.hands, hands.DOWN, false)
+    go(mut w, 4.0)
+    assert !fold.sealed(w)
+    go(mut w, 0.7)
+    assert fold.sealed(w)
+    go(mut w, 14.0)
+    assert (w.fold.depth - 30.0).abs() < 2.0
+    hands.key(mut w.hands, hands.UP, true)
+    go(mut w, 16.0)
+    assert w.fold.depth < 0.5
+    assert w.fold.shut == 0.0
+}
+
+test "she folds shut in four and a half seconds, keeps her depth, and comes up open" {
+    let room = begun(7)
+    folds(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn fires(mut w: world.World) {
+    for _ in 0..4 { hands.click(mut w.hands) }
+    go(mut w, 0.2)
+    assert w.harpoon.fired == 2
+    go(mut w, 1.6)
+    hands.click(mut w.hands)
+    go(mut w, 0.1)
+    assert w.harpoon.fired == 3
+}
+
+test "a click fires, and the gun has to load again" {
+    let room = begun(7)
+    fires(mut room[0])
+    assert room[0].time > 0.0
+}
+
+priv fn ends(mut w: world.World) {
+    ship.place(mut w, 80.0, -1500.0, 0.0)
+    act.enter(mut w, act.PASSAGE)
+    w.clock.hour = act.LIGHT + 0.001
+    go(mut w, 2.0)
+    assert w.act.beat == act.RISE
+    assert w.cues.jaws == 1
+    w.act.since = act.RISING - 0.5
+    go(mut w, 1.0)
+    assert w.act.beat == act.RESCUE
+    ship.place(mut w, 80.0, -2200.0, 0.0)
+    w.act.since = act.HOLDING - 0.5
+    go(mut w, 1.0)
+    assert w.act.beat == act.CLOSING
+    go(mut w, act.SHUTTING + 1.0)
+    // The wheel looks back out, she is shut, and nothing comes after.
+    assert w.act.beat == act.CLOSING
+    assert w.ship.heading.abs() > 2.6
+    assert w.fold.shut == 1.0
+    assert w.ship.pos.z > coast.VOID.z
+}
+
+test "under the hooks the coast rises, the pull wins, and it closes" {
+    let room = begun(7)
+    ends(mut room[0])
+    assert room[0].time > 0.0
+}

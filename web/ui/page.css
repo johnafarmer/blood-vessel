@@ -1,0 +1,21 @@
+@import './menu.css';
+@import './touch.css';
+:root { --ivory: #e6d6b8; --merlot: 29 3 7; }
+html, body { position: fixed; inset: 0; margin: 0; overflow: hidden; overscroll-behavior: none; touch-action: none; background: #050103; }
+body { color: var(--ivory); font: 400 clamp(1.05rem, .75rem + .75vw, 1.6rem)/1.35 ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+#ocean { position: fixed; inset: 0; display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+#black { position: fixed; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+/* Between two scenes, and before the first picture. */
+#dark { position: fixed; inset: 0; background: #050103; pointer-events: none; transition: opacity .5s ease-in-out; }
+/* Low, in the lower third, on a breath of shade that has no edge, so it reads over bone and over blood. */
+#line { position: fixed; left: 0; right: 0; top: 66.7%; isolation: isolate; margin: 0; padding: .35em 0; display: flex; justify-content: center; align-items: center; gap: .5em; opacity: 0; pointer-events: none; text-shadow: 0 0 .15em rgb(var(--merlot)), 0 0 .7em rgb(var(--merlot)), 0 .06em .1em rgb(var(--merlot) / .8); }
+#line::before { content: ''; position: absolute; inset: -.6em calc(50% - 9.5em); z-index: -1; background: radial-gradient(closest-side, rgb(var(--merlot) / .62), rgb(var(--merlot) / 0)); }
+/* Upright the wheel's rim and the compass are down there, so it stands on the foredeck between the bow and the wheel. The view keeps its height on every upright screen, so one number does. */
+@media (max-aspect-ratio: 10999/10000) { #line { top: 55%; transform: translateY(-50%); } #line::before { inset: -.9em calc(50% - 10.5em); background: radial-gradient(closest-side, rgb(var(--merlot) / .84), rgb(var(--merlot) / .62) 55%, rgb(var(--merlot) / 0)); } }
+[data-mode="paused"] #line { visibility: hidden; }
+/* A key that follows words stands a little apart, as a second thing to do. */
+#line span + kbd, #line span + .drawn { margin-left: 1em; }
+kbd { display: inline-block; box-sizing: border-box; min-width: 1.75em; padding: .12em .5em .18em; border: 1px solid currentcolor; border-radius: .3em; font: inherit; font-size: .84em; line-height: 1.2; text-align: center; }
+/* The small picture of a control, in the ivory of the words beside it. */
+.drawn { flex: none; width: 1.45em; height: 1.45em; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; font-family: inherit; }
+.plain { position: fixed; inset: 0; display: grid; place-content: center; margin: 0; }

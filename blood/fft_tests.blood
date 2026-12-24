@@ -1,0 +1,60 @@
+namespace fft_tests
+
+priv struct Field { re: [f32; 1024], im: [f32; 1024], turns: fft.Turns }
+
+priv fn empty() -> Field {
+    let f = Field { re: [0.0; 1024], im: [0.0; 1024], turns: fft.Turns {} }
+    fft.wind(mut f.turns)
+    f
+}
+
+test "one wavenumber comes back as one wave" {
+    let f = empty()
+    // Two crests down the rows, three across the columns.
+    f.re[2 * 32 + 3] = 1.0
+    fft.back(mut f.re, mut f.im, 32, f.turns)
+    for row in 0..32 {
+        for column in 0..32 {
+            // The field comes back on its side.
+            let a = std.f32.TAU * (3.0 * row.to_f32() + 2.0 * column.to_f32()) / 32.0
+            assert (f.re[row * 32 + column] - std.f32.cos(a)).abs() < 0.0001
+            assert (f.im[row * 32 + column] - std.f32.sin(a)).abs() < 0.0001
+        }
+    }
+}
+
+priv struct Large { re: [f32; 65536], im: [f32; 65536], turns: fft.Turns }
+
+test "the sides the sea uses come back too" {
+    let f = Large { re: [0.0; 65536], im: [0.0; 65536], turns: fft.Turns {} }
+    fft.wind(mut f.turns)
+    for side: u64 in 128..257 {
+        if side != 128 && side != 256 { continue }
+        let all = side * side
+        for i in 0..all {
+            f.re[i] = 0.0
+            f.im[i] = 0.0
+        }
+        f.re[5 * side + 9] = 1.0
+        fft.back(mut f.re[0..all], mut f.im[0..all], side, f.turns)
+        for i in 0..40 {
+            let row = i * 3
+            let column = (i * 7) % side
+            let a = std.f32.TAU * (9.0 * row.to_f32() + 5.0 * column.to_f32()) / side.to_f32()
+            assert (f.re[row * side + column] - std.f32.cos(a)).abs() < 0.0005
+            assert (f.im[row * side + column] - std.f32.sin(a)).abs() < 0.0005
+        }
+    }
+}
+
+test "there and back is the same field" {
+    let f = empty()
+    for i in 0..1024 { f.re[i] = std.f32.sin(i.to_f32() * 1.7) + 0.2 * std.f32.cos(i.to_f32() * 0.31) }
+    let was = f.re
+    fft.forth(mut f.re, mut f.im, 32, f.turns)
+    fft.back(mut f.re, mut f.im, 32, f.turns)
+    for i in 0..1024 {
+        assert (f.re[i] / 1024.0 - was[i]).abs() < 0.0002
+        assert (f.im[i] / 1024.0).abs() < 0.0002
+    }
+}

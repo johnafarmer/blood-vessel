@@ -1,0 +1,21 @@
+// The moments tools/look.mjs can photograph, numbered as in blood/pose.blood, and the painting each is held against.
+export const POSES = {
+  surface: { number: 0, painting: 'act-i-surface' },
+  dive: { number: 1, painting: 'act-i-dive' },
+  wheel: { number: 2, painting: 'act-i-wheel' },
+  helm: { number: 3, painting: 'act-i-helm' },
+  passage: { number: 4, painting: 'act-i-passage' },
+  end: { number: 5, painting: 'act-i-end' },
+  fold: { number: 6 },
+  dusk: { number: 7 },
+  night: { number: 8 },
+  nightwheel: { number: 9, painting: 'act-i-night' },
+  deep: { number: 10 },
+  rescue: { number: 11 },
+  closing: { number: 12 },
+  nighthelm: { number: 13, painting: 'act-i-helm' },
+  quiet: { number: 14 },
+  gap0: { number: 15 },
+  gap2: { number: 16 },
+  gap5: { number: 17 },
+};

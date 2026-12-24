@@ -1,0 +1,171 @@
+// The view block: everything the page may know, one flat row of f32. web/state.js has the same names in the same order, and tests/view.test.js proves it.
+// Every module fills its own part in its `show`. Yes and no are 1 and 0. Nothing else of the world is ever read by the page, except the sea's tiles.
+namespace view
+
+@repr(C) @derive(Copy)
+pub struct Gun {
+    /// To starboard of the bow, and up from the deck.
+    pub yaw: f32 = 0.0
+    pub pitch: f32 = 0.0
+    /// 1 at the shot, falling to 0.
+    pub recoil: f32 = 0.0
+    /// 0 to 1.
+    pub loaded: f32 = 0.0
+}
+
+@repr(C) @derive(Copy)
+pub struct Prey {
+    /// 0 none, 1 small, 2 middling, 3 the big one, 4 far and tiny, never hunted.
+    pub kind: f32 = 0.0
+    pub pos: [f32; 3] = [0.0; 3]
+    /// Its nose is -Z and its right fin +X, like the ship.
+    pub quat: [f32; 4] = [0.0; 4]
+    /// Meters across.
+    pub size: f32 = 0.0
+    /// Phase of the wings, in radians.
+    pub beat: f32 = 0.0
+    pub jaw: f32 = 0.0
+    pub glow: f32 = 0.0
+    /// 1 at a hit, falling to 0.
+    pub hurt: f32 = 0.0
+    /// How much the pearl shows.
+    pub open: f32 = 0.0
+    /// 0 alive to 1 gone.
+    pub dying: f32 = 0.0
+}
+
+@repr(C) @derive(Copy)
+pub struct Harpoon {
+    /// 0 none, 1 flying, 2 stuck, 3 reeling.
+    pub state: f32 = 0.0
+    pub pos: [f32; 3] = [0.0; 3]
+    pub dir: [f32; 3] = [0.0; 3]
+    /// Which gun, 0 port, 1 starboard.
+    pub from: f32 = 0.0
+    pub line_tension: f32 = 0.0
+    /// 0 nothing, 1 to 16 that prey, 21 to 25 that boat.
+    pub holds: f32 = 0.0
+}
+
+@repr(C) @derive(Copy)
+pub struct Boat {
+    /// 0 fishing, 1 following, 2 taken by the current, 3 on the line, 4 free, 5 lost.
+    pub state: f32 = 0.0
+    pub pos: [f32; 3] = [0.0; 3]
+    pub quat: [f32; 4] = [0.0; 4]
+    pub sail: f32 = 0.0
+    pub lantern: f32 = 0.0
+}
+
+@repr(C)
+pub struct View {
+    // The hour and the act.
+    pub time: f32 = 0.0
+    /// Seconds the last frame moved the world on, 0 while it stands still.
+    pub dt: f32 = 0.0
+    /// 0 to 24.
+    pub hour: f32 = 0.0
+    pub beat: f32 = 0.0
+    pub beat_part: f32 = 0.0
+    pub seed: f32 = 0.0
+    /// 1 for somebody who asked for less movement.
+    pub calm: f32 = 0.0
+    /// 1 in the title.
+    pub title: f32 = 0.0
+    // Light, air and sea. Directions point to the light.
+    pub sun_dir: [f32; 3] = [0.0; 3]
+    pub moon_dir: [f32; 3] = [0.0; 3]
+    pub night: f32 = 0.0
+    pub overcast: f32 = 0.0
+    pub storm: f32 = 0.0
+    /// Where it blows to along x and z, in meters a second.
+    pub wind: [f32; 2] = [0.0; 2]
+    pub swell: f32 = 0.0
+    /// Added to a place before it is looked up in the tiles.
+    pub drift: [f32; 2] = [0.0; 2]
+    /// Five long waves over the tiles: for each its wavenumbers along x and z, its height and its phase.
+    pub rollers: [f32; 20] = [0.0; 20]
+    pub dread: f32 = 0.0
+    pub light_loss: f32 = 0.0
+    // The ship.
+    pub ship_pos: [f32; 3] = [0.0; 3]
+    pub ship_quat: [f32; 4] = [0.0; 4]
+    pub ship_vel: [f32; 3] = [0.0; 3]
+    /// Through the sea, along the bow.
+    pub speed: f32 = 0.0
+    pub heading: f32 = 0.0
+    /// To starboard.
+    pub heel: f32 = 0.0
+    /// Bow up.
+    pub pitch: f32 = 0.0
+    /// How far the wheel is turned, clockwise to the one who steers.
+    pub wheel: f32 = 0.0
+    /// -1 to 1, to starboard.
+    pub rudder: f32 = 0.0
+    pub sail: f32 = 0.0
+    pub fold: f32 = 0.0
+    pub sealed: f32 = 0.0
+    /// How far the waterline is under the sea.
+    pub depth: f32 = 0.0
+    pub shudder: f32 = 0.0
+    /// 1 as the bow slams into a swell, falling to 0.
+    pub slam: f32 = 0.0
+    /// Phase of the fins, in radians.
+    pub swim: f32 = 0.0
+    pub wet: f32 = 0.0
+    pub lamps: f32 = 0.0
+    pub pearls: f32 = 0.0
+    /// Seconds since the last pearl came aboard, large before the first.
+    pub pearl_new: f32 = 0.0
+    /// To starboard of the bow.
+    pub needle: f32 = 0.0
+    pub slits: f32 = 0.0
+    // The eye.
+    pub eye_pos: [f32; 3] = [0.0; 3]
+    pub eye_quat: [f32; 4] = [0.0; 4]
+    /// From top to bottom, in radians.
+    pub eye_fov: f32 = 0.0
+    /// 0 at the wheel to 1 outside.
+    pub eye_mode: f32 = 0.0
+    /// Meters under the surface, less than 0 above it.
+    pub eye_under: f32 = 0.0
+    /// To starboard and up, from where the view rests.
+    pub look: [f32; 2] = [0.0; 2]
+    pub aim_dir: [f32; 3] = [0.0; 3]
+    /// How far the middle of the lens lies to the right of the middle of the picture and below it, in parts of the picture. 0 except in the title.
+    pub eye_shift: [f32; 2] = [0.0; 2]
+    /// Port, then starboard.
+    pub guns: [Gun; 2] = [Gun {}; 2]
+    // What lives.
+    pub prey: [Prey; 16] = [Prey {}; 16]
+    pub trail_len: f32 = 0.0
+    /// 256 points of x, y, z and strength, the newest first.
+    pub trail: [f32; 1024] = [0.0; 1024]
+    pub lesser_len: [f32; 4] = [0.0; 4]
+    /// Four trails of 32 points, one after the other.
+    pub lesser: [f32; 512] = [0.0; 512]
+    pub harpoons: [Harpoon; 6] = [Harpoon {}; 6]
+    pub boats: [Boat; 5] = [Boat {}; 5]
+    // The coast.
+    pub change: f32 = 0.0
+    pub rise: f32 = 0.0
+    pub lean: f32 = 0.0
+    pub close: f32 = 0.0
+    pub drain: f32 = 0.0
+    pub void_pos: [f32; 3] = [0.0; 3]
+    /// 102 pinnacles under the sea: x, z, radius at the foot, and the height of the top, which is below 0. A radius of 0 is none.
+    pub stones: [f32; 408] = [0.0; 408]
+    // Words and sounds.
+    /// Which line of web/ui/words.js, 0 for none.
+    pub say: f32 = 0.0
+    pub say_seen: f32 = 0.0
+    pub loud_surface: f32 = 0.0
+    pub loud_deep: f32 = 0.0
+    // How many times each has been due so far.
+    pub cue_harpoon: f32 = 0.0
+    pub cue_hit: f32 = 0.0
+    pub cue_seal: f32 = 0.0
+    pub cue_jaw: f32 = 0.0
+    /// How loud the next `jaw` is.
+    pub jaw_loud: f32 = 0.0
+}

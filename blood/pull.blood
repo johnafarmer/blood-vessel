@@ -1,0 +1,106 @@
+// The currents. By day a gentle ring of them brings a ship that sails off back to the hunting water, so the sea needs no edge. In the quiet a breath toward
+// the strait begins, and in the end it is more than any sail.
+namespace pull
+
+@repr(C) @derive(Copy)
+pub struct Pull {
+    /// Meters a second toward the dark.
+    pub speed: f32 = 0.0
+    /// The way and speed of the current of the last morning.
+    tide: math.V = math.V {}
+}
+
+/// Between the hooks.
+pub const GATE: math.V = math.V { x: 80.0, y: 0.0, z: -2620.0 }
+/// Where it brings her in the last morning: out in front of the strait, on the straight way in.
+const LOOKOUT: math.V = math.V { x: 80.0, y: 0.0, z: -1500.0 }
+/// Where the ship lies in the end.
+const REST: math.V = math.V { x: 0.0, y: 0.0, z: -2720.0 }
+/// The middle of the hunting water.
+const HOME: math.V = math.V { x: 40.0, y: 0.0, z: -1050.0 }
+
+pub fn start(mut w: world.World) { w.pull.speed = want(w) }
+
+/// How hard the sea runs at this point of the act.
+fn want(w: world.World) -> f32 {
+    let a = w.act
+    let far = act.strait(w)
+    if a.beat == act.QUIET { return 0.3 + 1.5 * a.part + 2.5 * std.f32.smoothstep(2100.0, 2900.0, far) }
+    if a.beat == act.PASSAGE { return 1.8 }
+    if a.beat == act.RISE {
+        // What comes up out of the sea first pushes the sea away, and a ship that is already close is carried out in front of it. Then the sea begins to drain.
+        let shove = std.f32.clamp((960.0 - far) / 11.0, 0.0, 34.0) * std.f32.smoothstep(0.03, 0.10, a.part) * (1.0 - std.f32.smoothstep(0.75, 0.95, a.part))
+        return 1.8 + 2.4 * a.part - shove
+    }
+    if a.beat == act.RESCUE {
+        // For a while a full sail beats it, then it holds even, and then nothing does.
+        let late = std.f32.max(a.since - 58.0, 0.0)
+        return 4.2 + 0.125 * std.f32.min(a.since, 58.0) + std.f32.min(0.9 * late, 60.0)
+    }
+    if a.beat == act.CLOSING {
+        // In under the tips, and slower the nearer she comes to where she stays.
+        return std.f32.clamp(std.f32.hypot(w.ship.pos.x - REST.x, w.ship.pos.z - REST.z) * 0.26, 6.0, 70.0)
+    }
+    0.0
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    w.pull.speed += (want(w) - w.pull.speed) * math.ease(if w.act.beat == act.CLOSING { 0.8 } else { 2.0 }, dt)
+    if w.act.beat == act.PASSAGE { w.pull.tide = math.mix(w.pull.tide, tides(w), math.ease(2.5, dt)) }
+}
+
+/// The current of the last morning has all of the way and all of the time in it: with whatever her own sails do, it brings her out in front of the strait just as
+/// the sun is up. It is gentle at first, and stronger the longer somebody will not come.
+fn tides(w: world.World) -> math.V {
+    let to = math.sub(LOOKOUT, w.ship.pos)
+    to.y = 0.0
+    // From the side she may come on any way in from which both hooks can be seen whole.
+    if to.x.abs() < 160.0 { to.x = 0.0 } else { to.x -= std.f32.copysign(160.0, to.x) }
+    let left = std.f32.max((act.LIGHT - w.clock.hour) / 0.0165, 3.5)
+    let need = math.mul(to, 1.0 / left)
+    let fast = math.long(need)
+    if fast > 21.0 { need = math.mul(need, 21.0 / fast) }
+    let run = math.sub(need, math.mul(math.way(w.ship.heading, 0.0), w.ship.speed))
+    run.y = 0.0
+    let most = 5.0 + 0.24 * w.act.since
+    let hard = math.long(run)
+    if hard > most { math.mul(run, most / hard) } else { run }
+}
+
+/// The way and speed the sea itself moves at a place.
+pub fn at(w: world.World, p: math.V) -> math.V {
+    if w.title.on { return math.v(0.0, 0.0, 0.0) }
+    let beat = w.act.beat
+    // At the very end it sets her down in the middle, where the gap is straight astern.
+    if beat == act.CLOSING { return toward(p, REST, w.pull.speed) }
+    if beat >= act.RISE { return toward(p, coast.VOID, w.pull.speed) }
+    if beat == act.PASSAGE { return w.pull.tide }
+    let run = ring(w, p)
+    if beat >= act.QUIET { run = math.add(run, toward(p, GATE, w.pull.speed)) }
+    run
+}
+
+/// The same at the ship.
+pub fn current(w: world.World) -> math.V { at(w, w.ship.pos) }
+
+fn toward(p: math.V, goal: math.V, speed: f32) -> math.V {
+    let x = goal.x - p.x
+    let z = goal.z - p.z
+    let far = std.f32.max(std.f32.hypot(x, z), 1.0)
+    let run = speed * std.f32.min(far / 60.0, 1.0)
+    math.v(x / far * run, 0.0, z / far * run)
+}
+
+/// Nothing inside the hunting water, and outside of it more and more of a stream back, until no sail gets on against it.
+fn ring(w: world.World, p: math.V) -> math.V {
+    let late = w.act.beat >= act.QUIET
+    // Until the coast rises the strait itself is out of reach.
+    let long: f32 = if p.z > HOME.z { 1150.0 } else if !late { 900.0 } else if w.fold.depth > 20.0 { 1330.0 } else { 1150.0 }
+    let soft: f32 = if late && p.z < HOME.z { 0.17 } else { 0.45 }
+    let x = (p.x - HOME.x) / 1000.0
+    let z = (p.z - HOME.z) / long
+    let out = std.f32.hypot(x, z)
+    let hard = std.f32.smoothstep(0.0, 1.0, std.f32.clamp((out - 1.0) / soft, 0.0, 1.0)) * 17.0
+    if hard <= 0.0 { return math.v(0.0, 0.0, 0.0) }
+    toward(p, HOME, hard)
+}

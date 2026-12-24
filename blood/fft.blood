@@ -1,0 +1,190 @@
+// The inverse and forward Fourier transform of a square field, in place. Rows are worked four numbers at a time, all columns side by side, so a
+// field is turned on its side between the two passes. `side` is a power of two up to 256.
+namespace fft
+
+/// Cosines and sines of a full turn in 256 steps. Smaller sides skip through it.
+@repr(C)
+pub struct Turns {
+    pub cosine: [f32; 256] = [0.0; 256]
+    pub sine: [f32; 256] = [0.0; 256]
+}
+
+pub fn wind(mut t: Turns) {
+    for i in 0..256 {
+        let a = std.f32.TAU * i.to_f32() / 256.0
+        t.cosine[i] = std.f32.cos(a)
+        t.sine[i] = std.f32.sin(a)
+    }
+}
+
+/// Where row `i` stands once the bits of its number are read backwards.
+@overflow(wrap)
+pub fn flip(i: u64, side: u64) -> u64 {
+    let out: u64 = 0
+    let left = i
+    let bit = side / 2
+    while bit > 0 {
+        if left % 2 == 1 { out += bit }
+        left /= 2
+        bit /= 2
+    }
+    out
+}
+
+@overflow(wrap)
+fn flipped(mut a: [f32], side: u64) {
+    for i in 0..side {
+        let j = flip(i, side)
+        if j > i {
+            let c: u64 = 0
+            while c < side {
+                let x = std.simd.f32x4.load_slice(a, i * side + c)
+                let y = std.simd.f32x4.load_slice(a, j * side + c)
+                y.store_slice(mut a, i * side + c)
+                x.store_slice(mut a, j * side + c)
+                c += 4
+            }
+        }
+    }
+}
+
+/// Turns a field on its side, a small square at a time, so what is read together lies together.
+@overflow(wrap)
+fn sideways(mut a: [f32], side: u64) {
+    let top: u64 = 0
+    while top < side {
+        let left = top
+        while left < side {
+            let i = top
+            while i < top + 16 {
+                let j = if left == top { i + 1 } else { left }
+                let p = i * side + j
+                let q = j * side + i
+                while j < left + 16 {
+                    let x = a[p]
+                    a[p] = a[q]
+                    a[q] = x
+                    p += 1
+                    q += side
+                    j += 1
+                }
+                i += 1
+            }
+            left += 16
+        }
+        top += 16
+    }
+}
+
+/// One pass down every column. `sign` is 1 for the inverse and -1 for the forward transform. Stages are taken two at a time.
+@overflow(wrap)
+fn down(mut re: [f32], mut im: [f32], side: u64, sign: f32, t: Turns) {
+    flipped(mut re, side)
+    flipped(mut im, side)
+    let half: u64 = 1
+    // An odd number of stages leaves one to do alone, and the first needs no turning.
+    if side == 128 || side == 32 {
+        let top: u64 = 0
+        while top < side {
+            pair(mut re, mut im, top * side, (top + 1) * side, side, std.simd.f32x4.splat(1.0), std.simd.f32x4.splat(0.0))
+            top += 2
+        }
+        half = 2
+    }
+    while half < side {
+        let step = 256 / (half * 4)
+        for k in 0..half {
+            let top = k
+            while top < side {
+                quad(mut re, mut im, top * side, half * side, side, t.cosine[k * step * 2], t.sine[k * step * 2] * sign, t.cosine[k * step], t.sine[k * step] * sign, sign)
+                top += half * 4
+            }
+        }
+        half *= 4
+    }
+}
+
+/// Two stages at once over four rows, `gap` numbers apart.
+@overflow(wrap)
+fn quad(mut re: [f32], mut im: [f32], a: u64, gap: u64, side: u64, c1: f32, s1: f32, c2: f32, s2: f32, sign: f32) {
+    let ca = std.simd.f32x4.splat(c1)
+    let sa = std.simd.f32x4.splat(s1)
+    let cb = std.simd.f32x4.splat(c2)
+    let sb = std.simd.f32x4.splat(s2)
+    let way = std.simd.f32x4.splat(sign)
+    let i = a
+    let end = a + side
+    while i < end {
+        let r0 = std.simd.f32x4.load_slice(re, i)
+        let i0 = std.simd.f32x4.load_slice(im, i)
+        let r1 = std.simd.f32x4.load_slice(re, i + gap)
+        let i1 = std.simd.f32x4.load_slice(im, i + gap)
+        let r2 = std.simd.f32x4.load_slice(re, i + gap * 2)
+        let i2 = std.simd.f32x4.load_slice(im, i + gap * 2)
+        let r3 = std.simd.f32x4.load_slice(re, i + gap * 3)
+        let i3 = std.simd.f32x4.load_slice(im, i + gap * 3)
+        let t1r = r1 * ca - i1 * sa
+        let t1i = r1 * sa + i1 * ca
+        let t3r = r3 * ca - i3 * sa
+        let t3i = r3 * sa + i3 * ca
+        let a0r = r0 + t1r
+        let a0i = i0 + t1i
+        let a1r = r0 - t1r
+        let a1i = i0 - t1i
+        let b0r = r2 + t3r
+        let b0i = i2 + t3i
+        let b1r = r2 - t3r
+        let b1i = i2 - t3i
+        let ur = b0r * cb - b0i * sb
+        let ui = b0r * sb + b0i * cb
+        // The second turn is a quarter further on.
+        let vr = b1r * cb - b1i * sb
+        let vi = b1r * sb + b1i * cb
+        let wr = vi * way
+        let wi = vr * way
+        (a0r + ur).store_slice(mut re, i)
+        (a0i + ui).store_slice(mut im, i)
+        (a0r - ur).store_slice(mut re, i + gap * 2)
+        (a0i - ui).store_slice(mut im, i + gap * 2)
+        (a1r - wr).store_slice(mut re, i + gap)
+        (a1i + wi).store_slice(mut im, i + gap)
+        (a1r + wr).store_slice(mut re, i + gap * 3)
+        (a1i - wi).store_slice(mut im, i + gap * 3)
+        i += 4
+    }
+}
+
+@inline @overflow(wrap)
+fn pair(mut re: [f32], mut im: [f32], a: u64, b: u64, side: u64, c: simd<f32, 4>, s: simd<f32, 4>) {
+    let i: u64 = 0
+    while i < side {
+        let ar = std.simd.f32x4.load_slice(re, a + i)
+        let ai = std.simd.f32x4.load_slice(im, a + i)
+        let br = std.simd.f32x4.load_slice(re, b + i)
+        let bi = std.simd.f32x4.load_slice(im, b + i)
+        let tr = br * c - bi * s
+        let ti = br * s + bi * c
+        (ar + tr).store_slice(mut re, a + i)
+        (ai + ti).store_slice(mut im, a + i)
+        (ar - tr).store_slice(mut re, b + i)
+        (ai - ti).store_slice(mut im, b + i)
+        i += 4
+    }
+}
+
+/// From wavenumbers to places. Entry `[row * side + column]` is the wave with `row` crests one way and `column` the other, on both sides of the turn.
+pub fn back(mut re: [f32], mut im: [f32], side: u64, t: Turns) {
+    down(mut re, mut im, side, 1.0, t)
+    sideways(mut re, side)
+    sideways(mut im, side)
+    down(mut re, mut im, side, 1.0, t)
+}
+
+/// From places to wavenumbers, laid out so that `back` returns the field times the number of its entries. `back` hands a field over on its side
+/// and `forth` takes it that way, so rows and columns keep their meaning in wavenumbers.
+pub fn forth(mut re: [f32], mut im: [f32], side: u64, t: Turns) {
+    down(mut re, mut im, side, -1.0, t)
+    sideways(mut re, side)
+    sideways(mut im, side)
+    down(mut re, mut im, side, -1.0, t)
+}

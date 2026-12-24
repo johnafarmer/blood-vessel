@@ -1,0 +1,91 @@
+/* The menus. `--u` is a hundredth of a picture 16 wide and 9 high that fits into this one, or on an upright screen a hundredth of its width, so everything
+   keeps its place beside everything else. It stops growing on a large screen, and nothing to read or to touch gets smaller than a hand and an eye need. */
+#menu { --pearl: rgb(251 234 203); --bone: rgb(224 210 187); --brass: rgb(219 170 107); --light: rgb(255 222 159);
+  --u: min(1vw, 1.7778vh, 20px); --entry: max(44px, 4.7 * var(--u)); --wide: max(44 * var(--u), min(336px, 100vw - var(--left) - var(--right) - 48px));
+  --left: env(safe-area-inset-left, 0px); --right: env(safe-area-inset-right, 0px); --top: env(safe-area-inset-top, 0px); --foot: env(safe-area-inset-bottom, 0px);
+  position: fixed; inset: 0; padding: 0 var(--right) 0 var(--left); box-sizing: border-box; overflow: hidden; color: var(--bone); font: 400 max(16px, 2.3 * var(--u))/1.26 "Iowan Old Style", "Palatino Linotype", Palatino, "Times New Roman", serif; text-shadow: 0 .12em .26em #000;
+  opacity: 0; visibility: hidden; transition: opacity .24s, visibility 0s .24s; }
+#menu.open { opacity: 1; visibility: visible; transition: opacity .24s; }
+#menu *, #menu *::before, #menu *::after { box-sizing: border-box; }
+
+.shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgb(8 3 14 / .86), rgb(8 3 14 / .58) 26%, transparent 55%), linear-gradient(0deg, rgb(8 0 9 / .5), transparent 30%); }
+[data-home="pause"] > .shade { background: linear-gradient(90deg, rgb(16 3 10 / .93), rgb(16 3 10 / .77) 31%, transparent 77%); }
+#menu > .shade.deep { background: linear-gradient(90deg, rgb(8 3 14 / .97), rgb(8 3 14 / .83) 45%, transparent 79%); opacity: 0; transition: opacity .3s; }
+#menu:is([data-view="settings"], [data-view="controls"]) > .shade.deep { opacity: 1; }
+
+.sheet { position: absolute; left: max(23vw, var(--left) + 20.5 * var(--u)); top: calc(50% + (var(--top) - var(--foot)) / 2); transform: translate(-50%, -50%); width: calc(32.4 * var(--u)); max-height: calc(100% - var(--top) - var(--foot) - 6px); display: flex; flex-direction: column; align-items: center; text-align: center; animation: comes .22s ease-out; }
+.sheet > * { flex: none; }
+@keyframes comes { from { opacity: 0; } }
+.sheet h1 { margin: 0; color: var(--pearl); font: inherit; font-size: calc(5.7 * var(--u)); line-height: 1; letter-spacing: .07em; margin-right: -.07em; }
+.crest { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 .19em .25em rgb(12 2 7 / .55)); }
+.title h1 { flex: 0 1 calc(16.04 * var(--u)); min-height: 0; width: 100%; margin: 0; }
+.compass { display: block; width: 83%; margin: calc(.45 * var(--u)) 0 calc(1.45 * var(--u)); filter: drop-shadow(0 .1em .2em #000); }
+.pause .compass { width: 72%; margin: calc(.9 * var(--u)) 0; }
+.group { display: flex; flex-direction: column; align-items: center; width: 100%; }
+
+#menu button, #menu input { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-shadow: inherit; outline: none; appearance: none; -webkit-appearance: none; cursor: pointer; touch-action: none; }
+#menu .entry { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: var(--entry); font-size: max(17px, 2.55 * var(--u)); line-height: 1; letter-spacing: .045em; }
+#menu .entry.on { color: var(--light); text-shadow: 0 0 1em var(--brass), 0 .1em .2em #000; }
+
+.spear { position: absolute; left: 0; top: 0; height: max(8px, .87 * var(--u)); background: linear-gradient(90deg, transparent, var(--brass) 60%, var(--light)); clip-path: polygon(0 41%, 64% 41%, 76% 32%, 70% 0, 100% 50%, 70% 100%, 76% 68%, 64% 59%, 0 59%); pointer-events: none;
+  /* It runs past its mark and comes back, as a needle does. */
+  transition: transform .55s cubic-bezier(.3, 1.45, .5, 1), width .3s; }
+@supports (transition-timing-function: linear(0, 1)) { .spear { transition-timing-function: linear(0, .32 9%, .78 20%, 1.03 30%, 1.09 38%, 1.05 48%, .985 60%, .975 67%, .995 80%, 1.004 88%, 1), ease; } }
+.still .spear { transition: none; }
+
+/* Settings and controls: a word on the left, and what stands for it on the right. */
+/* Beside the left one there is always room for a spear, and for a notch. */
+.sheet.settings, .sheet.controls { left: max(27.7vw, var(--left) + 24px + var(--wide) / 2); width: var(--wide); }
+.sheet.settings h1, .sheet.controls h1 { font-size: max(30px, 4.7 * var(--u)); }
+:is(.settings, .controls) .compass { width: 60%; margin: calc(.5 * var(--u)) 0 calc(.6 * var(--u)); }
+#menu .row { display: flex; align-items: center; justify-content: space-between; gap: 1em; width: 100%; height: calc(var(--entry) + 1px); border-bottom: 1px solid rgb(203 169 121 / .22); color: var(--pearl); font-size: max(16px, 2.13 * var(--u)); line-height: 1; text-align: left; }
+.row b { color: var(--light); font-weight: 400; font-size: max(16px, .94em); }
+.row b::after { content: '\203A'; padding-left: .6em; color: var(--brass); }
+#menu .row.on { color: var(--light); }
+.sheet dl { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; width: 100%; margin: 0; }
+/* These are only read, so where there is little room they stand closer. */
+#menu dl .row { flex: 0 1 auto; min-height: 0; height: max(30px, 4 * var(--u)); }
+.row dd { display: flex; align-items: center; gap: .35em; margin: 0; color: var(--light); font-size: max(16px, .94em); }
+#menu .back { width: auto; min-width: 8em; margin-top: calc(1.55 * var(--u)); color: var(--light); font-size: max(17px, 2.2 * var(--u)); letter-spacing: .04em; }
+
+#menu input { width: 41%; height: 100%; cursor: ew-resize; }
+#menu input::-webkit-slider-runnable-track { height: 2px; background: linear-gradient(90deg, transparent, var(--brass) 7%, var(--brass) 93%, transparent); box-shadow: 0 2px 3px #000; }
+#menu input::-moz-range-track { height: 2px; background: linear-gradient(90deg, transparent, var(--brass) 7%, var(--brass) 93%, transparent); box-shadow: 0 2px 3px #000; }
+#menu input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: .44em; height: .44em; margin-top: calc(1px - .22em); transform: rotate(45deg); border: 1px solid var(--light); border-radius: 1px; background: var(--brass); box-shadow: 0 0 6px rgb(36 14 22 / .58); }
+#menu input::-moz-range-thumb { box-sizing: border-box; width: .44em; height: .44em; transform: rotate(45deg); border: 1px solid var(--light); border-radius: 1px; background: var(--brass); box-shadow: 0 0 6px rgb(36 14 22 / .58); }
+.row.on input::-webkit-slider-thumb { background: var(--light); }
+.row.on input::-moz-range-thumb { background: var(--light); }
+
+/* An upright screen: the ship above, and the title and its menu over the dark sea below her. blood/title.blood has the same number. */
+@media (max-aspect-ratio: 10999/10000) {
+  #menu { --u: min(1vw, .6vh, 4.8px); --entry: max(44px, 12 * var(--u)); --wide: max(84 * var(--u), min(336px, 100vw - var(--left) - var(--right) - 48px)); }
+  .shade { background: linear-gradient(0deg, rgb(12 3 12) 5%, rgb(14 4 12) 34%, rgb(12 3 12 / .73) 45%, transparent 65%); }
+  [data-home="pause"] > .shade, #menu > .shade.deep { background: linear-gradient(0deg, rgb(8 3 14 / .93), rgb(8 3 14 / .83) 55%, rgb(8 3 14 / .5)); }
+  .sheet, .sheet.settings, .sheet.controls { left: calc(50% + (var(--left) - var(--right)) / 2); }
+  .sheet { width: max(78 * var(--u), 200px); }
+  .sheet.title { top: auto; bottom: max(5%, var(--foot) + 12px); transform: translateX(-50%); }
+  .title h1 { flex-basis: min(30 * var(--u), 13.5vh); }
+  .compass, .pause .compass { width: 58%; margin: calc(1.4 * var(--u)) 0 calc(2.2 * var(--u)); }
+  .sheet h1, .sheet.settings h1, .sheet.controls h1 { font-size: max(30px, 11.2 * var(--u)); }
+  #menu .entry { font-size: max(18px, 6.3 * var(--u)); }
+  #menu .row, #menu dl .row { height: max(45px, 12.3 * var(--u)); font-size: max(16px, 5.2 * var(--u)); }
+  #menu .back { margin-top: calc(4 * var(--u)); font-size: max(17px, 5.8 * var(--u)); }
+}
+/* No room to spare: first the compass goes where it only adorns, and then what lies between things. */
+@media (max-height: 34rem) { :is(.settings, .controls) .compass { display: none; } .pause .compass { margin: 2px 0; } }
+@media (max-height: 25rem) { .sheet.settings h1, .sheet.controls h1 { font-size: 24px; } #menu .back { margin-top: 0; } }
+
+/* A window that is hardly higher than a hand, as phones have with the browser's bars showing: two columns, in the middle of what can be seen. Between them there is room for a spear. */
+@media (max-height: 330px) and (min-width: 460px) {
+  .sheet.settings, .sheet.controls { left: calc(50% + (var(--left) - var(--right)) / 2); width: min(100vw - var(--left) - var(--right) - 48px, 660px); }
+  .settings .group, .sheet dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+  #menu dl .row { gap: .4em; height: 30px; } .row dd { gap: .25em; white-space: nowrap; } .row .drawn { width: 1.2em; height: 1.2em; }
+  .pause .compass { display: none; }
+  .sheet.pause h1 { font-size: 24px; }
+  .title .compass { margin: 0; }
+  #menu > .shade.deep { background: rgb(8 3 14 / .86); }
+}
+
+#menu.cut { transition: none; }
+[data-calm="1"] #menu, [data-calm="1"] #menu *, [data-calm="1"] .sheet { transition: none; animation: none; }
+@media (forced-colors: active) { #menu .on { outline: 2px solid; } }

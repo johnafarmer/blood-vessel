@@ -1,0 +1,4 @@
+# A version is a week old before it is installed.
+minimumReleaseAge: 10080
+allowBuilds:
+  esbuild: false

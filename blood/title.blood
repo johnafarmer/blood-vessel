@@ -1,0 +1,117 @@
+// The title's moonlit sea: the same ship on the same sea, seen across her stern with the moon beyond her bow. Nothing happens in it. No beat runs, no hand
+// reaches her, nothing is said, the hour stands still, and she sails on for as long as somebody looks.
+namespace title
+
+@repr(C) @derive(Copy)
+pub struct Title {
+    /// This is the title, and not the act.
+    pub on: bool = false
+    /// How high the sea stands around her without its swells, and how much higher the eye goes so that no crest reaches it.
+    level: f32 = 0.0
+    lift: f32 = 0.0
+}
+
+const SEED: u32 = 10
+/// The hour of the picture, and where its moon stands. The moon hangs under the pennant, over its road on the sea.
+const HOUR: f32 = 21.45
+pub const MOON: math.V = math.V { x: 0.8358, y: 0.201, z: -0.5111 }
+/// The sea runs lower than on the night of the hunt, so she rides it easily and her pennant stays clear of the moon.
+const SWELL: f32 = 0.2
+/// Where the bow points and where the eye looks.
+const BOW: f32 = 0.5
+const LOOKS: f32 = 1.26
+/// Meters from the ship's middle to the eye, how high it stands, and how high over her it looks.
+const FAR: f32 = 69.0
+const HIGH: f32 = 5.7
+const OVER: f32 = 9.0
+/// Far out, with the coast behind the eye and never as far north as the feet of the hooks, which push a ship aside. She sails along the middle of this water, and is set back to its beginning when she comes to its end. The sea is
+/// set back with her, so nothing of it can be seen. Both lengths are whole boxes of the small lights in web/view/life/motes.js.
+const MIDDLE_X: f32 = 15000.0
+const MIDDLE_Z: f32 = 12000.0
+const RUN_X: f32 = 11508.0
+const RUN_Z: f32 = -21084.0
+/// After so many meters every tile of the sea begins anew at once.
+const WHOLE: f32 = 190320.0
+/// Pictures that are wider than this have the menu on the left and the ship on the right. In the others she stands over it. web/ui/page.css has the same number.
+const WIDE: f32 = 1.1
+
+pub fn start(mut w: world.World) {
+    world.start(mut w, SEED)
+    w.title.on = true
+    w.act.beat = act.NIGHT
+    w.clock.hour = HOUR
+    weather.settle(mut w)
+    w.weather.swell = SWELL
+    coast.settle(mut w)
+    for i in 0..prey.ALL { w.prey.all[i].kind = 0 }
+    sea.step(mut w, world.STEP)
+    ship.place(mut w, MIDDLE_X - RUN_X * 0.5, MIDDLE_Z - RUN_Z * 0.5, BOW)
+    w.eye.outside = true
+    w.eye.mode = 1.0
+    w.title.level = w.ship.pos.y
+    look(mut w, 0.0)
+    cues.settle(mut w)
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    w.time += dt
+    sea.step(mut w, dt)
+    ship.step(mut w, dt)
+    if w.ship.pos.x > MIDDLE_X + RUN_X * 0.5 { again(mut w) }
+    look(mut w, dt)
+}
+
+/// Sets her back to where she began, and the sea with her.
+fn again(mut w: world.World) {
+    w.ship.pos.x -= RUN_X
+    w.ship.pos.z -= RUN_Z
+    w.sea.drift_x += RUN_X
+    w.sea.drift_z += RUN_Z
+    if w.sea.drift_x > WHOLE {
+        w.sea.drift_x -= WHOLE
+        rollers.shift(mut w.sea.swell.long, 0.0 - WHOLE, 0.0)
+    }
+    if w.sea.drift_z < 0.0 - WHOLE {
+        w.sea.drift_z += WHOLE
+        rollers.shift(mut w.sea.swell.long, 0.0, WHOLE)
+    }
+}
+
+/// The eye goes along with her and drifts a little, so slowly that it is felt and not seen. For somebody who asked for less movement it does not.
+fn look(mut w: world.World, dt: f32) {
+    let much: f32 = if w.calm { 0.0 } else { 1.0 }
+    let t = w.time
+    let heading = LOOKS + 0.014 * much * std.f32.sin(t * 0.071)
+    let far = FAR + 1.6 * much * std.f32.sin(t * 0.053 + 1.0)
+    let high = HIGH + 0.5 * much * std.f32.sin(t * 0.089 + 2.0)
+    w.title.level += (w.ship.pos.y - w.title.level) * math.ease(4.0, dt)
+    let at = math.sub(w.ship.pos, math.mul(math.way(heading, 0.0), far))
+    let crest = sea.height(w, at.x, at.z) + 2.2 - (w.title.level + high)
+    let lift = std.f32.max(crest, 0.0)
+    w.title.lift += (lift - w.title.lift) * math.ease(if lift > w.title.lift { 0.6 } else { 2.5 }, dt)
+    at.y = w.title.level + high + w.title.lift
+    w.eye.pos = at
+    w.eye.quat = math.lie(heading, std.f32.atan2(OVER - HIGH, FAR), 0.0)
+}
+
+/// How far it is, as a tangent, from the middle of the lens to the head of her fore mast, from there to the top of an upright picture, and how that grows.
+const MAST: f32 = 0.2375
+
+/// The lens: how high it sees, as a tangent from its middle to the edge if that lay in the middle of the picture, and how far to the right of it and below it
+/// lies, in parts of the picture.
+fn lens(w: world.World) -> [f32; 3] {
+    let a = w.aspect
+    if a >= WIDE { return [std.f32.max(0.3375, 0.6 / a), 0.194, 0.049] }
+    let wide = std.f32.max(0.356, 0.43 * a)
+    let high = wide / a
+    let over = MAST + 0.083 + 0.24 * (high * 2.0 - 0.917)
+    [high, 0.01325 / wide, over / (high * 2.0) - 0.5]
+}
+
+pub fn show(mut w: world.World) {
+    if !w.title.on { return }
+    let l = lens(w)
+    w.view.title = 1.0
+    w.view.eye_fov = 2.0 * std.f32.atan(l[0])
+    w.view.eye_shift = [l[1], l[2]]
+}

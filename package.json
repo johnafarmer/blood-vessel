@@ -1,0 +1,24 @@
+{
+  "name": "blood-vessel",
+  "version": "0.1.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "engines": { "node": ">=24" },
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "build": "sh tools/build.sh",
+    "pack-game": "node tools/pack.mjs",
+    "serve": "node tools/serve.mjs",
+    "look": "node tools/look.mjs",
+    "test": "node --test --test-concurrency=1 'tests/*.test.js'",
+    "test:act": "node --test 'tests/*.test.mjs'"
+  },
+  "dependencies": {
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright-core": "1.65.2"
+  }
+}

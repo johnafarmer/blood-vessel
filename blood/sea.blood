@@ -1,0 +1,81 @@
+// The one truth about the surface. Whatever floats, swims, looks or is drawn asks here how high the sea stands.
+namespace sea
+
+@repr(C)
+pub struct Sea {
+    turns: fft.Turns = fft.Turns {}
+    swell: swell.Swell = swell.Swell {}
+    /// Added to a place before it is looked up in the tiles: how far a current has carried the sea.
+    pub drift_x: f32 = 0.0
+    pub drift_z: f32 = 0.0
+}
+
+/// When it drains the sea hangs down toward the dark, like a sheet drawn into a hole: so many meters at the hole, half of it so far away.
+const FALL: f32 = 120.0
+const WIDE: f32 = 300.0
+/// The way there sinks too, between banks that stay behind: how deep, how wide to each side, and where it begins and is whole.
+const BED: f32 = 55.0
+const BANK: f32 = 150.0
+const FROM: f32 = -1300.0
+const WHOLE: f32 = -2300.0
+
+pub fn start(mut w: world.World, dt: f32) {
+    fft.wind(mut w.sea.turns)
+    swell.start(mut w.sea.swell, w.seed, dt)
+    rollers.start(mut w.sea.swell.long, w.seed)
+}
+
+pub fn step(mut w: world.World, dt: f32) {
+    let current = pull.current(w)
+    w.sea.drift_x -= current.x * dt
+    w.sea.drift_z -= current.z * dt
+    // A storm makes the short seas steeper than any swell does.
+    swell.step(mut w.sea.swell, w.weather.swell + w.weather.storm * 0.22, w.weather.storm, dt, w.sea.turns)
+    // Steeper than this the long seas would fall over themselves.
+    rollers.step(mut w.sea.swell.long, std.f32.min(w.weather.swell, 0.85), dt)
+}
+
+/// How high the surface stands at a place, in meters over the open sea. web/gl/sea_shape.glsl does the same for the picture.
+pub fn height(w: world.World, x: f32, z: f32) -> f32 {
+    let tx = x + w.sea.drift_x
+    let tz = z + w.sea.drift_z
+    let px = tx
+    let pz = tz
+    let step: f32 = 0.8
+    let was_x: f32 = 0.0
+    let was_z: f32 = 0.0
+    // The surface is pulled sideways, so the point that ends up here is looked for. Under a steep crest many points end up close together and small steps would
+    // take long, so each step is as long as the last one says it should be.
+    for turn in 0..18 {
+        let r = rollers.at(w.sea.swell.long, px, pz)
+        let off_x = tx - r.x - swell.aside_x(w.sea.swell, px, pz) - px
+        let off_z = tz - r.z - swell.aside_z(w.sea.swell, px, pz) - pz
+        if off_x * off_x + off_z * off_z < 0.0001 { break }
+        if turn > 0 {
+            let less_x = was_x - off_x
+            let less_z = was_z - off_z
+            let gain = (less_x * was_x + less_z * was_z) / (was_x * was_x + was_z * was_z)
+            step = if gain > 0.0 { std.f32.clamp(step / gain, 0.35, 5.0) } else { 0.35 }
+        }
+        px += off_x * step
+        pz += off_z * step
+        was_x = off_x
+        was_z = off_z
+    }
+    let r = rollers.at(w.sea.swell.long, px, pz)
+    r.y + swell.up(w.sea.swell, px, pz) - fall(w, px - w.sea.drift_x, pz - w.sea.drift_z)
+}
+
+/// How far the draining sea hangs below the open one.
+fn fall(w: world.World, x: f32, z: f32) -> f32 {
+    if w.coast.drain <= 0.0 { return 0.0 }
+    let far = std.f32.hypot(x - coast.VOID.x, z - coast.VOID.z) / WIDE
+    let side = (x - coast.VOID.x) / BANK
+    std.f32.sqrt(w.coast.drain) * (FALL / (1.0 + far * far) + BED * std.f32.exp(0.0 - side * side) * std.f32.smoothstep(FROM, WHOLE, z))
+}
+
+pub fn show(mut w: world.World) {
+    swell.show(w.sea.swell, mut w.places, mut w.slopes)
+    w.view.drift = [w.sea.drift_x, w.sea.drift_z]
+    w.view.rollers = w.sea.swell.long
+}
