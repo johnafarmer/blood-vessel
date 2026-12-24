@@ -1,25 +1,18 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-reduced-motion: reduce)" srcset="docs/images/banner.jpg">
-    <img src="docs/images/banner.webp" width="100%" alt="BLOOD VESSEL in one line of bone letters, wet with red drops, above dark waves that carry their reflection.">
-  </picture>
+  <a href="https://blood-vessel.johnf.work/"><img src="docs/images/cover.webp" width="100%" alt="BLOOD VESSEL in gold letters over the view from behind a ship's wheel of bone. A red deck with a harpoon gun on each side runs to the bow, across a dark red sea, between hooked rocks in the mist under a low sun. The picture opens the game."></a>
 </p>
 
-<h3 align="center">When you dive, the sails become windows.</h3>
+<h2 align="center"><a href="https://blood-vessel.johnf.work/">Play Act I in your browser</a></h2>
 
-<p align="center">You steer a bone pirate ship over a sea of blood and follow a trail of light into the deep.</p>
+<p align="center"><sub>To play offline on a computer, <a href="dist/index.html">open the game file</a>, press <b>Download raw file</b>, and open the saved file.</sub></p>
 
-<p align="center"><img src="docs/images/divider.jpg" width="100%" alt="A thin slice of the same dark pool."></p>
+### When you dive, the sails become windows.
 
-## Play Act I
+![The same wheel and deck, now under the surface. Bone ribs arch overhead with the veined sails stretched between them, and red light falls from above. Ahead swims a glowing violet creature with wings, and a trail of white sparks leads from the bow to it past dark red spires of rock.](docs/images/helm-below.jpg)
 
-**[Open the game file](dist/index.html)**, press **Download raw file** (the small arrow icon at its top right), and open the saved file in a browser on a computer.
+You steer a bone pirate ship over a sea of blood and follow a trail of light into the deep.
 
-![The view over a big ship's wheel of bone with a compass set in it. A red deck with a harpoon gun on each side and a few dark crew figures runs to two long bone spikes at the bow, under pale sails full of veins. Ahead is a dark red sea, a low sun behind grey clouds, and hooked dark rocks in the mist on both sides.](docs/images/helm-above.jpg)
-
-![The same wheel and deck under the surface. Bone ribs arch overhead with the veined sails stretched between them, and red light falls from above. Ahead swims a glowing violet creature with wings, and a trail of white sparks leads from the bow to it past dark red spires of rock.](docs/images/helm-below.jpg)
-
-The game is one file with nothing to install. It works with no internet connection, asks for nothing and stores nothing. Act I takes about ten to thirteen minutes, and needs a browser with WebGL2 and a graphics card.
+The game is one file with nothing to install. Once it is open it needs no internet connection, asks for nothing and stores nothing. Act I takes about ten to thirteen minutes, and needs a browser with WebGL2 and a graphics card.
 
 ## Controls
 
