@@ -1,0 +1,454 @@
+// The harpoon against targets that swim as each test says, from an eye that looks where the test says. Only the guns run: the ship and the sea stand still.
+namespace aim_tests
+
+@inline(never)
+priv fn begun() -> Vec<world.World> {
+    let room = Vec.with_capacity<world.World>(1)
+    room.push(world.World {})
+    world.start(mut room[0], 7)
+    room
+}
+
+/// Sealed, thirty deep, in open water, with nothing to hunt. For the rescue she lies on the sea.
+@inline(never)
+priv fn scene(mut w: world.World, beat: u32) {
+    let deep: f32 = if beat == act.RESCUE { 0.0 } else { 30.0 }
+    fold.settle(mut w, if deep > 0.0 { 1.0 } else { 0.0 }, deep)
+    ship.place(mut w, 0.0, -300.0, 0.0)
+    w.act.beat = beat
+    for i in 0..prey.HUNTED { w.prey.all[i] = prey.Fish {} }
+    eye.settle(mut w)
+}
+
+/// A place seen from the ship: so far to starboard, up and ahead.
+priv fn off(w: world.World, right: f32, up: f32, ahead: f32) -> math.V { math.add(w.ship.pos, math.v(right, up, 0.0 - ahead)) }
+
+priv fn put(mut w: world.World, i: u64, kind: u32, pos: math.V, go: math.V) {
+    prey.put(mut w, i, kind, pos, math.heading(go))
+    w.prey.ways[i].go = go
+}
+
+/// Looks at a place, or so many radians beside and over it.
+priv fn look(mut w: world.World, at: math.V, right: f32, up: f32) {
+    let to = math.sub(at, w.eye.pos)
+    w.eye.quat = math.lie(math.heading(to) + right, math.climb(to) + up, 0.0)
+}
+
+/// One step of the guns, and of whatever swims.
+priv fn tick(mut w: world.World) {
+    for i in 0..prey.HUNTED { w.prey.all[i].pos = math.add(w.prey.all[i].pos, math.mul(w.prey.ways[i].go, world.STEP)) }
+    harpoon.step(mut w, world.STEP)
+    w.hands.fire = false
+}
+
+/// Keeps the eye on the first one, so far beside it, for a while.
+priv fn track(mut w: world.World, right: f32, up: f32, seconds: f32) {
+    for _ in 0..(seconds * 60.0).to_u64() {
+        look(mut w, w.prey.all[0].pos, right, up)
+        tick(mut w)
+    }
+}
+
+/// Fires, and answers whether anything was hit before the shot was over.
+priv fn shoots(mut w: world.World) -> bool {
+    let struck = w.harpoon.struck
+    let fired = w.harpoon.fired
+    w.hands.fire = true
+    for _ in 0..200 {
+        tick(mut w)
+        if w.harpoon.struck > struck { return true }
+    }
+    assert w.harpoon.fired > fired
+    false
+}
+
+/// The eye goes outside, behind her and over her.
+@inline(never)
+priv fn outside(mut w: world.World) {
+    w.eye.outside = true
+    w.eye.mode = 1.0
+    eye.settle(mut w)
+}
+
+/// Every forecast against the flight that follows it, near and far, still, crossing and fleeing, on target and beside it. Answers how many hit.
+@inline(never)
+priv fn agrees(mut w: world.World) -> u32 {
+    let hits: u32 = 0
+    for n in 0..60 {
+        let k = n.to_f32()
+        let pos = off(w, 34.0 * std.f32.sin(k * 1.7), 12.0 * std.f32.sin(k * 2.3), 45.0 + 1.7 * k)
+        put(mut w, 0, 1 + (n % 3).to_u32(), pos, math.mul(math.way(k * 0.9, 0.2 * std.f32.sin(k)), 2.0 * (n % 6).to_f32()))
+        track(mut w, 0.03 * std.f32.sin(k * 3.1), 0.03 * std.f32.cos(k * 1.3), 1.6)
+        look(mut w, w.prey.all[0].pos, 0.03 * std.f32.sin(k * 3.1), 0.0)
+        // What is said now is said of a shot that leaves in the next step.
+        tick(mut w)
+        let said = w.prey.all[0].ready > 0.0
+        let hit = shoots(mut w)
+        assert hit == said
+        if hit { hits += 1 }
+    }
+    hits
+}
+
+test "what is said to be ready is hit, and what is not is missed" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    let hits = agrees(mut room[0])
+    assert hits > 10 && hits < 50
+}
+
+@inline(never)
+priv fn agrees_outside(mut w: world.World) -> u32 {
+    scene(mut w, act.FIRST)
+    outside(mut w)
+    agrees(mut w)
+}
+
+test "and so it is from outside" {
+    let room = begun()
+    let hits = agrees_outside(mut room[0])
+    assert hits > 10 && hits < 50
+}
+
+priv fn takes_turns(mut w: world.World) {
+    put(mut w, 0, 3, off(w, 12.0, 6.0, 70.0), math.v(0.0, 0.0, 0.0))
+    track(mut w, 0.0, 0.0, 1.0)
+    assert w.prey.all[0].ready == 1.0
+    assert w.harpoon.next == 1
+    w.hands.fire = true
+    tick(mut w)
+    assert w.harpoon.fired == 1
+    // The near gun is empty: nothing is ready until the other one has taken over, and then that one is meant everywhere.
+    assert w.prey.all[0].ready == 0.0
+    track(mut w, 0.0, 0.0, 0.3)
+    assert w.harpoon.next == 0
+    assert w.prey.all[0].ready == 1.0
+    w.hands.fire = true
+    tick(mut w)
+    assert w.harpoon.fired == 2
+    let s = w.harpoon.shots[1]
+    assert s.from == 0
+    // It leaves along the barrel.
+    let along = math.turn(w.ship.quat, math.way(w.harpoon.yaw[0], w.harpoon.pitch[0]))
+    assert math.dot(along, w.harpoon.dir) > 0.99999
+    // Both are empty, so nothing is ready, however well it is aimed at.
+    for _ in 0..30 {
+        track(mut w, 0.0, 0.0, 0.02)
+        assert w.prey.all[0].ready == 0.0
+    }
+    // Both found it.
+    track(mut w, 0.0, 0.0, 0.4)
+    assert w.harpoon.struck == 2
+}
+
+test "while one gun loads the other is aimed, forecast and fired, and with both empty nothing is ready" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    takes_turns(mut room[0])
+    assert room[0].harpoon.fired == 2
+}
+
+priv fn waits(mut w: world.World) {
+    put(mut w, 0, 3, off(w, 12.0, 6.0, 70.0), math.v(0.0, 0.0, 0.0))
+    track(mut w, 0.0, 0.0, 1.0)
+    // A press just before a gun is loaded waits for it.
+    w.harpoon.loaded = [0.0, 0.9]
+    w.hands.fire = true
+    track(mut w, 0.0, 0.0, 0.1)
+    assert w.harpoon.fired == 0
+    track(mut w, 0.0, 0.0, 0.1)
+    assert w.harpoon.fired == 1
+    // One that came much too early is forgotten, and so is one from another beat or from before a pause.
+    w.harpoon.loaded = [0.0, 0.5]
+    w.hands.fire = true
+    track(mut w, 0.0, 0.0, 1.0)
+    assert w.harpoon.fired == 1
+    w.harpoon.loaded = [0.0, 0.9]
+    w.hands.fire = true
+    track(mut w, 0.0, 0.0, 0.05)
+    w.act.beat = act.SCHOOL
+    track(mut w, 0.0, 0.0, 1.0)
+    assert w.harpoon.fired == 1
+    w.harpoon.loaded = [0.0, 0.9]
+    w.hands.fire = true
+    track(mut w, 0.0, 0.0, 0.05)
+    harpoon.forget(mut w)
+    track(mut w, 0.0, 0.0, 1.0)
+    assert w.harpoon.fired == 1
+}
+
+test "a press just before the gun is loaded still fires, and a stale one does not" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    waits(mut room[0])
+    assert room[0].harpoon.fired == 1
+}
+
+priv fn in_line(mut w: world.World) {
+    let still = math.v(0.0, 0.0, 0.0)
+    put(mut w, 0, 2, off(w, 4.0, 5.0, 60.0), still)
+    put(mut w, 1, 2, off(w, 5.0, 5.0, 75.0), still)
+    put(mut w, 2, 2, off(w, 6.0, 5.0, 90.0), still)
+    track(mut w, 0.0, 0.0, 1.0)
+    assert w.prey.all[0].ready == 1.0
+    assert w.prey.all[1].ready == 0.0
+    assert w.prey.all[2].ready == 0.0
+    // One that swims off still stops the harpoon, and is no prey any more.
+    w.prey.minds[0].leaving = true
+    track(mut w, 0.0, 0.0, 0.5)
+    assert w.prey.all[0].ready == 0.0
+    assert w.prey.all[1].ready == 0.0
+}
+
+test "of those in a row only the first is ready" {
+    let room = begun()
+    scene(mut room[0], act.SCHOOL)
+    in_line(mut room[0])
+    assert room[0].harpoon.fired == 0
+}
+
+priv fn astern(mut w: world.World) {
+    // Straight behind her, where the count of a turn ends: the barrel goes the short way.
+    put(mut w, 0, 2, off(w, 1.0, 5.0, -70.0), math.v(0.0, 0.0, 0.0))
+    track(mut w, 0.05, 0.0, 1.0)
+    let was = w.harpoon.yaw[0]
+    for _ in 0..30 {
+        track(mut w, -0.05, 0.0, 0.02)
+        assert math.near(w.harpoon.yaw[0] - was).abs() < 0.2
+        was = w.harpoon.yaw[0]
+    }
+}
+
+test "a barrel turns past astern without swinging around" {
+    let room = begun()
+    scene(mut room[0], act.SCHOOL)
+    outside(mut room[0])
+    astern(mut room[0])
+    assert room[0].harpoon.fired == 0
+}
+
+/// Where the hand alone points the next gun.
+priv fn bare(w: world.World) -> math.V { math.unit(math.sub(harpoon.spot(w, w.harpoon.focus), ship.at(w, harpoon.GUNS[w.harpoon.next.to_u64()]))) }
+
+/// One of a kind crosses 60 ahead, in meters a second to starboard, and is shot at so far beside its body.
+priv fn crosses(mut w: world.World, kind: u32, speed: f32, right: f32, up: f32) -> bool {
+    put(mut w, 0, kind, off(w, 6.0 - speed, 6.0, 60.0), math.v(speed, 0.0, 0.0))
+    w.harpoon.loaded = [1.0, 1.0]
+    track(mut w, right, up, 1.0)
+    shoots(mut w)
+}
+
+/// The same with an eye that looks as far ahead of it as it swims while the shot is under way.
+priv fn led_by_hand(mut w: world.World, kind: u32, speed: f32) -> bool {
+    put(mut w, 0, kind, off(w, 6.0 - speed, 6.0, 60.0), math.v(speed, 0.0, 0.0))
+    w.harpoon.loaded = [1.0, 1.0]
+    for _ in 0..60 {
+        let far = math.away(w.prey.all[0].pos, ship.at(w, harpoon.GUNS[1]))
+        look(mut w, prey.later(w, 0, far / 82.0), 0.0, 0.0)
+        tick(mut w)
+    }
+    shoots(mut w)
+}
+
+/// A hand that follows the body, a little beside it and never ahead of it.
+priv fn forgives(mut w: world.World) {
+    assert crosses(mut w, 1, 0.0, 0.03, 0.02)
+    assert crosses(mut w, 1, 7.0, 0.0, 0.0)
+    assert crosses(mut w, 1, 7.0, -0.03, 0.02)
+    assert crosses(mut w, 1, -7.0, 0.03, -0.02)
+    assert crosses(mut w, 2, 6.0, -0.01, 0.01)
+    assert crosses(mut w, 3, 12.0, 0.0, 0.0)
+    // Somebody who gives the lead by hand hits just as well.
+    assert led_by_hand(mut w, 1, 7.0)
+    assert led_by_hand(mut w, 2, 15.0)
+    // One that bolts has to be led in the later hunts.
+    assert !crosses(mut w, 2, 17.0, 0.0, 0.0)
+}
+
+test "an honest shot at one that crosses lands without a lead" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    forgives(mut room[0])
+    assert room[0].time == 0.0
+}
+
+@inline(never)
+priv fn forgives_outside(mut w: world.World) {
+    scene(mut w, act.FIRST)
+    outside(mut w)
+    forgives(mut w)
+}
+
+test "and so it does from outside" {
+    let room = begun()
+    forgives_outside(mut room[0])
+    assert room[0].time == 0.0
+}
+
+/// Whether the hand has it all to itself after a while of this.
+priv fn alone(mut w: world.World, right: f32) -> bool {
+    w.harpoon.loaded = [1.0, 1.0]
+    track(mut w, right, 0.0, 1.0)
+    w.harpoon.led == 0 && math.away(w.harpoon.dir, bare(w)) < 0.0001
+}
+
+priv fn leaves_alone(mut w: world.World) {
+    let still = math.v(0.0, 0.0, 0.0)
+    // Open water.
+    look(mut w, off(w, 0.0, 6.0, 60.0), 0.0, 0.0)
+    for _ in 0..60 { tick(mut w) }
+    assert w.harpoon.led == 0
+    assert !shoots(mut w)
+    // Plainly beside one, on either side.
+    put(mut w, 0, 1, off(w, 0.0, 6.0, 60.0), still)
+    assert alone(mut w, 0.25)
+    assert !shoots(mut w)
+    assert alone(mut w, -0.25)
+    assert !shoots(mut w)
+    assert !alone(mut w, 0.05)
+    // Further off than a harpoon goes, dying, or on its way out.
+    put(mut w, 0, 1, off(w, 0.0, 6.0, 172.0), still)
+    assert alone(mut w, 0.0)
+    put(mut w, 0, 1, off(w, 0.0, 6.0, 60.0), still)
+    w.prey.all[0].dying = 0.1
+    assert alone(mut w, 0.02)
+    put(mut w, 0, 1, off(w, 0.0, 6.0, 60.0), still)
+    w.prey.minds[0].leaving = true
+    assert alone(mut w, 0.02)
+    // Behind a pinnacle, and beside the same one.
+    ship.place(mut w, 50.0, -1125.0, 0.0)
+    w.ship.pos.y = -34.0
+    eye.settle(mut w)
+    put(mut w, 0, 1, math.v(50.0, -36.0, -1255.0), still)
+    assert alone(mut w, 0.0)
+    put(mut w, 0, 1, math.v(50.0, -30.0, -1165.0), still)
+    assert !alone(mut w, 0.02)
+}
+
+test "a shot that is meant for nothing, or for what no shot can reach, is left alone" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    leaves_alone(mut room[0])
+    assert room[0].time == 0.0
+}
+
+/// How much of the way to the right lead is gone for one of a kind, so far past the edge of what would find it.
+priv fn share(mut w: world.World, kind: u32, past: f32) -> f32 {
+    let spot = off(w, 0.0, 6.0, 70.0)
+    put(mut w, 0, kind, spot, math.v(0.0, 0.0, 0.0))
+    w.harpoon.loaded = [1.0, 1.0]
+    let edge = std.f32.asin(harpoon.room(w, kind) / math.away(spot, ship.at(w, harpoon.GUNS[1])))
+    track(mut w, edge + past, 0.0, 1.0)
+    math.away(w.harpoon.dir, bare(w)) / (edge + past)
+}
+
+priv fn eases(mut w: world.World) {
+    // The same slip is made up for most in the first hunt and least with the big one.
+    assert share(mut w, 1, 0.04) > 0.9
+    assert share(mut w, 1, 0.07) > share(mut w, 2, 0.07) + 0.1
+    assert share(mut w, 2, 0.045) > share(mut w, 3, 0.045) + 0.1
+    // From far beside it to its middle nothing jumps.
+    put(mut w, 0, 1, off(w, 0.0, 6.0, 70.0), math.v(0.0, 0.0, 0.0))
+    track(mut w, 0.3, 0.0, 1.5)
+    let was = w.harpoon.dir
+    for i in 0..300 {
+        track(mut w, 0.3 - 0.001 * i.to_f32(), 0.0, 0.02)
+        assert math.away(w.harpoon.dir, was) < 0.006
+        was = w.harpoon.dir
+    }
+}
+
+test "the help is widest in the first hunt, narrowest for the big one, and fades without a jump" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    eases(mut room[0])
+    assert room[0].time == 0.0
+}
+
+priv fn stays(mut w: world.World) {
+    let still = math.v(0.0, 0.0, 0.0)
+    put(mut w, 0, 1, off(w, -5.0, 6.0, 70.0), still)
+    put(mut w, 1, 1, off(w, 5.0, 6.0, 70.0), still)
+    // The hand goes from one to the other and trembles all the way.
+    let changes: u32 = 0
+    let was: u64 = 1
+    for i in 0..400 {
+        let t = i.to_f32() / 400.0
+        track(mut w, 0.13 * t + 0.008 * std.f32.sin(i.to_f32() * 1.9), 0.0, 0.02)
+        assert w.harpoon.led != 0
+        if w.harpoon.led != was { changes += 1 }
+        was = w.harpoon.led
+        assert w.prey.all[0].ready == 0.0 || w.prey.all[1].ready == 0.0
+    }
+    assert was == 2
+    assert changes == 1
+}
+
+test "between two it stays with one, and goes over once" {
+    let room = begun()
+    scene(mut room[0], act.FIRST)
+    stays(mut room[0])
+    assert room[0].time == 0.0
+}
+
+@inline(never)
+priv fn hunts(mut w: world.World) {
+    fold.settle(mut w, 1.0, 30.0)
+    ship.place(mut w, 0.0, -300.0, 0.0)
+    act.enter(mut w, act.FIRST)
+    eye.settle(mut w)
+}
+
+/// Some seconds of the real hunt: the eye goes after the skate, is left alone for a while, and there is a press now and then. Answers what it came to.
+@inline(never)
+priv fn plays(mut w: world.World) -> [f32; 4] {
+    hunts(mut w)
+    let look: f32 = 0.0
+    for i in 0..900 {
+        let to = math.sub(w.prey.all[0].pos, w.eye.pos)
+        let by = if i < 600 { std.f32.clamp(math.near(math.heading(to) - math.heading(eye.ahead(w))) * 0.1, -0.03, 0.03) } else { 0.0 }
+        hands.look(mut w.hands, by, 0.0)
+        look = std.f32.clamp(look + by, -1.92, 1.92)
+        if i % 97 == 0 { hands.click(mut w.hands) }
+        world.step(mut w, world.STEP)
+    }
+    // The look is where the hand has put it, whatever the guns were led to.
+    assert (w.eye.yaw - look).abs() < 0.001
+    assert w.eye.pitch == 0.0
+    assert w.harpoon.fired > 5
+    [w.harpoon.struck.to_f32(), w.harpoon.dir.x, w.prey.all[0].pos.z, w.eye.yaw]
+}
+
+test "nothing but the hand turns the look, and the same hand gives the same hunt" {
+    let room = begun()
+    let one = plays(mut room[0])
+    let other = begun()
+    let two = plays(mut other[0])
+    for i in 0..4 { assert one[i] == two[i] }
+}
+
+/// Boats are thrown to by hand alone: what glints is caught, and nothing leads a shot to them. Answers how many were caught.
+priv fn throws(mut w: world.World) -> u32 {
+    let caught: u32 = 0
+    for n in 0..24 {
+        let k = n.to_f32()
+        for b in 0..boats.ALL { w.boats.all[b].state = 0 }
+        boats.cast(mut w, 0, math.v(20.0 * std.f32.sin(k * 1.7), 1.0, w.ship.pos.z - 35.0 - 2.0 * k))
+        w.boats.all[0].go = math.v(0.0, 0.0, 0.0)
+        w.harpoon.loaded = [1.0, 1.0]
+        look(mut w, w.boats.all[0].pos, 0.12 * std.f32.sin(k * 3.1), 0.03)
+        for _ in 0..60 { tick(mut w) }
+        assert w.harpoon.led == 0
+        let said = w.harpoon.glint[0] > 0.5
+        assert shoots(mut w) == said
+        if said { caught += 1 }
+    }
+    caught
+}
+
+test "a boat that glints is caught, and no shot is led to one" {
+    let room = begun()
+    scene(mut room[0], act.RESCUE)
+    let caught = throws(mut room[0])
+    assert caught > 4 && caught < 24
+}

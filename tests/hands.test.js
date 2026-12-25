@@ -124,8 +124,8 @@ test('how it feels: speed for every picture, a drag from rest, a helm that leans
   assert.equal(one.move(at(3, 0, 5)), null); assert.ok(one.click(at(3, 0, 90)));
   near(one.move(at(4.5, 0, 9))[0], .5, 1e-9, 'the first step of a drag');
   assert.deepEqual(one.move(at(6.5, -1, 12)), [2, -1]);
-  assert.equal(one.click(at(0, 0, 20)), false, 'back where it began it is still a drag');
-  assert.equal(follow(at(0, 0, 0), 4).click(at(0, 0, 900)), false, 'a long press is no click');
+  one.move(at(9, 0, 15)); one.move(at(0, 0, 18)); assert.equal(one.click(at(0, 0, 20)), false, 'back where it began it is still a drag');
+  assert.equal(follow(at(0, 0, 0), 10).tap(at(0, 0, 90)), true); assert.equal(follow(at(0, 0, 0), 10).tap(at(0, 0, 900)), false, 'a long touch is no tap');
   assert.deepEqual(course(0, 0, [.12, .26]).map(Math.abs), [0, 0]);
   assert.deepEqual(course(1, 0, [.12, .26]), [1, 0]); assert.deepEqual(course(0, -1, [.12, .26]), [0, -1]);
   for (const slant of [.3, .45, .55]) assert.equal(course(1, slant, [.12, .26])[1], 0, 'a turn does not trim');
@@ -152,9 +152,9 @@ for (const sandbox of [false, true]) test(`${sandbox ? 'in the frame' : 'from di
   await until(frame, (s) => s.cue_harpoon === a.cue_harpoon + 1);
   let told = await it.told();
   assert.equal(told.click, 1); assert.deepEqual(told.look, [], 'the shake of a click does not move the aim');
-  await drag(page, [480, 200], [6, 0], 1);
+  await drag(page, [480, 200], [10, 0], 1);
   told = await it.told();
-  assert.equal(told.click, 1, 'the shortest drag does not fire'); assert.ok(sum(told.look, 0) > 0);
+  assert.equal(told.click, 1, 'a short, quick drag does not fire'); assert.ok(sum(told.look, 0) > 0);
   assert.equal(await frame.evaluate(() => locks), 0);
   // The first click brought the keys into the frame.
   await page.keyboard.down('KeyD'); await until(frame, (s) => s.wheel > .5); await page.keyboard.up('KeyD');

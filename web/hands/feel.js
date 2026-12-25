@@ -1,7 +1,9 @@
-// How a hand feels to the game: how far a drag turns the view, when a press is a drag and no click, and what a thumb or a stick asks of the ship.
+// How a hand feels to the game: how far a drag turns the view, when a press is a click, and what a thumb or a stick asks of the ship.
 
-/** A press is a click while it is shorter than this, in milliseconds, and has not become a drag. */
+/** A press shorter than this, in milliseconds, is a quick one. */
 const SHORT = 350;
+/** How far a hand may shake in a quick click of the mouse, in pixels. A pan that was meant goes further, or takes longer. */
+const SHAKE = 8;
 
 /**
  * Radians for a pixel, for a picture of this size: a drag over half of it turns a quarter circle. Wider than 16 by 9 is no further for a hand, and an upright
@@ -14,12 +16,13 @@ export const factor = (sense) => 2.5 ** ((sense - .5) * 2);
 
 /** Follows one press. It becomes a drag `near` pixels from where it began, and only what goes beyond them counts, so the view starts from rest. */
 export function follow(e, near) {
-  let x = e.clientX, y = e.clientY, going = false;
-  const at = e.timeStamp;
+  let x = e.clientX, y = e.clientY, going = false, most = 0;
+  const from = [x, y], at = e.timeStamp, quick = (to) => to.timeStamp - at < SHORT;
   return {
     get going() { return going; },
-    /** The pixels it went on since the last time, or null while it is still a click. */
+    /** The pixels it went on since the last time, or null while it rests. */
     move(to) {
+      most = Math.max(most, Math.hypot(to.clientX - from[0], to.clientY - from[1]));
       let dx = to.clientX - x, dy = to.clientY - y;
       if (!going) {
         const far = Math.hypot(dx, dy);
@@ -29,7 +32,10 @@ export function follow(e, near) {
       x = to.clientX; y = to.clientY;
       return [dx, dy];
     },
-    click: (to) => !going && to.timeStamp - at < SHORT,
+    /** A finger's tap: short, and never a drag. */
+    tap: (to) => !going && quick(to),
+    /** A click of the mouse: however long it took if it never became a drag, and a quick one also if it only shook. The farthest it got counts, not where it ended. */
+    click: (to) => !going || most <= SHAKE && quick(to),
   };
 }
 

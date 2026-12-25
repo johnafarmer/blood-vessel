@@ -37,9 +37,11 @@ pub fn ocean_frame(mut w: [world.World], seconds: f64) -> u32 {
     took
 }
 
-/// 0 wheel to port, 1 to starboard, 2 more sail, 3 less, 4 down, 5 up, 6 see her from outside, 7 a hand is on the view.
+/// 0 wheel to port, 1 to starboard, 2 more sail, 3 less, 4 down, 5 up, 6 see her from outside, 7 a hand is on the view. 8 is no key: it drops a shot that still waits.
 @export("ocean_key")
-pub fn ocean_key(mut w: [world.World], which: u32, down: u32) { hands.key(mut w[0].hands, which.to_u64(), down != 0 && !w[0].paused) }
+pub fn ocean_key(mut w: [world.World], which: u32, down: u32) {
+    if which.to_u64() == hands.FORGET { hands.forget(mut w[0]) } else { hands.key(mut w[0].hands, which.to_u64(), down != 0 && !w[0].paused) }
+}
 
 /// A thumb or a stick on the wheel and the sails, -1 to 1 each, added to the keys. It stays until it is set again. While paused it only lets go.
 @export("ocean_lean")

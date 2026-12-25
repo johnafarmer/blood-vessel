@@ -1,7 +1,7 @@
 // The player's hands: mouse, keys, fingers and pads, turned into the few things Blood understands. What any of it means is up to Blood.
 //
 // Several hands can hold the same thing, a key and a finger for one, so each hold is kept with who holds it, and Blood hears of the first and of the last.
-// The page never takes the mouse: dragging looks and a short click fires, standing alone or in a frame.
+// The page never takes the mouse: dragging looks and a click fires, standing alone or in a frame.
 import { KEYS } from '../sim.js';
 import { glass as openGlass } from '../ui/touch.js';
 import { factor, natural } from './feel.js';
@@ -9,6 +9,9 @@ import { keys } from './keys.js';
 import { mouse } from './mouse.js';
 import { pads as openPads } from './pads.js';
 import { touch as openTouch } from './touch.js';
+
+/** The number by which Blood drops a shot that still waits. */
+const FORGET = 8;
 
 export function open({ canvas, sim, state, settings, ui, game }) {
   const holders = new Map(Object.keys(KEYS).map((name) => [name, new Set()])), glass = openGlass(canvas);
@@ -44,7 +47,7 @@ export function open({ canvas, sim, state, settings, ui, game }) {
   function letGo() {
     mice.letGo(); fingers.letGo(); pads.letGo();
     for (const [name, all] of holders) { all.clear(); sim.key(KEYS[name], 0); }
-    sim.lean(0, 0);
+    sim.lean(0, 0); sim.key(FORGET, 0);
   }
   // The device was turned over, and nothing on the glass is where it was.
   matchMedia('(orientation: portrait)').addEventListener('change', letGo);

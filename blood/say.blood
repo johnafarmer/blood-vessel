@@ -45,7 +45,7 @@ fn wanted(w: world.World) -> u64 {
         if !fold.sealed(w) || i >= prey.HUNTED { return 0 }
         if !s.done[FOLLOW] { return FOLLOW }
         if !s.done[DEEPER] && w.fold.depth > 24.0 { return DEEPER }
-        if w.prey.all[i].glint > 0.5 || math.away(w.prey.all[i].pos, w.ship.pos) < 95.0 { return THROW }
+        if w.prey.all[i].ready > 0.5 || math.away(w.prey.all[i].pos, w.ship.pos) < 95.0 { return THROW }
     }
     // The first quiet moment of the dusk, for somebody who is still down there and would miss it.
     if beat == act.DUSK && w.fold.down && w.act.since > 3.0 && w.act.pearl_new > 3.0 { return SURFACE }

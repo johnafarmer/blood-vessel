@@ -22,7 +22,7 @@ void main() {
     c = vec4(airClear((uSkyLow + uLightColor * .5) * mix(vec3(.34, .014, .022), vec3(.62, .05, .07), r) + uLightColor * pow(max(-n.y, 0.), 10.) * .9 + PERIWINKLE * max(vLook.w - 1., 0.) * exp(-vAge * 6.) * .5 * exp(-r * 3.), vWorld) * a, a);
   } else {
     // A flash: a soft body of light that opens and is gone.
-    float ring = exp(-pow((sqrt(r) - vAge * .9) * 7., 2.));
+    float ring = exp(-sq((sqrt(r) - vAge * .9) * 7.));
     c = vec4(airGlow((mix(PEARL, PERIWINKLE, vAge) * exp(-r * 5.) * (1. - r) + PERIWINKLE * ring * .22 * (1. - r)) * leave * leave * vLook.w, vWorld), 0.);
   }
   gl_FragColor = c;

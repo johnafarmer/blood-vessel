@@ -7,6 +7,8 @@ import { tendrils } from './tendrils.js';
 const HUNTED = 4;
 /** Near bodies up to so many spans away, and simpler ones beyond. */
 const NEAR = 9;
+/** The sign that a shot is good: a hundredth of its width for each meter it is away, so it is as large to the eye near and far. On a small screen it is never under 50 pixels wide. */
+const SIGN = .00072, LEAST = .5;
 
 export function create({ scene, kit, camera, sparks, height }) {
   const { THREE } = kit, ages = [0, 0, .5, 1], bodies = [1, 2, 3].map((kind) => [shape(kit, ages[kind], 1), shape(kit, ages[kind], 0)]);
@@ -21,14 +23,18 @@ export function create({ scene, kit, camera, sparks, height }) {
     const glass = new THREE.Mesh(bodies[0][0].glass, kit.shader({ ...over, uniforms: u, side: THREE.DoubleSide, depthWrite: false, vertexShader: '#include <life_skin_vert>', fragmentShader: '#include <life_glass>' }));
     const show = { value: new THREE.Vector4() }, pearl = new THREE.Mesh(card, kit.shader({ ...over, uniforms: { uPearlShow: show, uSize: { value: 1 } }, depthWrite: false,
       vertexShader: '#include <shared>\nuniform float uSize; varying vec3 vWorld; varying vec2 vAt; void main() { vAt = position.xy; vec4 p = viewMatrix * vec4(modelMatrix[3].xyz, 1.); p.xy += vAt * uSize; vWorld = modelMatrix[3].xyz; gl_Position = projectionMatrix * p; }', fragmentShader: '#include <life_halo>' }));
+    // This card is drawn a little nearer to the eye than the pearl and as much smaller, so it looks the same and the skate's own body does not hide it.
+    const mark = { value: new THREE.Vector4() }, before = { value: 0 }, sign = new THREE.Mesh(card, kit.shader({ ...over, uniforms: { uSign: mark, uBefore: before }, depthWrite: false,
+      vertexShader: '#include <shared>\nuniform vec4 uSign; uniform float uBefore; varying vec3 vWorld; varying vec2 vAt; void main() { vAt = position.xy * vec2(max(54. + uSign.z, uSign.w), max(16., uSign.w)); vWorld = modelMatrix[3].xyz; vec4 p = viewMatrix * vec4(vWorld, 1.); p.xy += vAt * uSign.x; p.xyz *= uBefore; gl_Position = projectionMatrix * p; }', fragmentShader: '#include <life_sign>' }));
     const ropes = tendrils(kit, over), above = leap.follow(u, edges[2]);
-    pearl.position.set(...PEARL); it.add(bones, glass, pearl, above.veil); bones.renderOrder = 10; glass.renderOrder = 11; pearl.renderOrder = 12; ropes.it.renderOrder = 10;
-    for (const o of [bones, glass, pearl]) o.frustumCulled = false;
+    pearl.position.set(...PEARL); sign.position.set(...PEARL); it.add(bones, glass, pearl, sign, above.veil); bones.renderOrder = 10; glass.renderOrder = 11; pearl.renderOrder = 12; sign.renderOrder = 16; sign.visible = false; ropes.it.renderOrder = 10;
+    for (const o of [bones, glass, pearl, sign]) o.frustumCulled = false;
     it.visible = ropes.it.visible = false; scene.add(kit.onClear(it), kit.onClear(ropes.it));
-    return { it, bones, glass, pearl, show, u, ropes, above, hurt: 0, hits: 0, faint: 0, last: new THREE.Vector3(), ahead: new THREE.Vector3(), speed: 6, turn: 0, climb: 0, dash: 0, kind: 0 };
+    return { it, bones, glass, pearl, show, sign, mark, before, u, ropes, above, hurt: 0, hits: 0, faint: 0, last: new THREE.Vector3(), ahead: new THREE.Vector3(), speed: 6, turn: 0, climb: 0, dash: 0, kind: 0 };
   });
 
   return {
+    fresh: leap.fresh,
     update(s, seconds) {
       const dt = Math.min(s.dt || 0, .1);
       all.forEach((f, i) => {
@@ -56,6 +62,12 @@ export function create({ scene, kit, camera, sparks, height }) {
         // The young one is nearly all pearl, the old one keeps it hidden.
         const size = [0, .054, .050, .047][kind] * (1 + .12 * p.open), room = 7;
         f.pearl.material.uniforms.uSize.value = Math.max(size * p.size, far * .0040 * p.open) * room; f.show.value.set(1 / room, Math.min(p.open + [0, .30, .15, .06][kind], 1), glow, p.dying);
+        // The points stand clear of a large pearl, and come in to it by a little unless there is to be less movement.
+        f.sign.visible = p.ready > 0;
+        if (f.sign.visible) {
+          const one = far * Math.max(SIGN, LEAST * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / innerHeight), wide = f.pearl.material.uniforms.uSize.value / room / one;
+          f.mark.value.set(one, p.ready, Math.max(wide * 1.3 - 22, 0) + (s.calm ? 0 : 9 * (1 - p.ready) ** 2), Math.max(17, wide * 1.25)); f.before.value = 1 - Math.min(p.size * .6 / Math.max(far, .1), .5);
+        }
         f.above.veil.geometry = edges[kind - 1]; f.above.step(s, p, way, f.speed, dt, fresh);
         up.set(0, 1, 0).applyQuaternion(q); f.ropes.step(f, p, dt, { way, side: side.set(1, 0, 0).applyQuaternion(q), up, fresh, root: ROOT });
       });

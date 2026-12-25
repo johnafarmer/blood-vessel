@@ -3,7 +3,7 @@
 // The rows look straight into Blood's memory: read them each frame, and copy what should be kept.
 
 const GUN = [['yaw', 1], ['pitch', 1], ['recoil', 1], ['loaded', 1]];
-const PREY = [['kind', 1], ['pos', 3], ['quat', 4], ['size', 1], ['beat', 1], ['jaw', 1], ['glow', 1], ['hurt', 1], ['open', 1], ['dying', 1]];
+const PREY = [['kind', 1], ['pos', 3], ['quat', 4], ['size', 1], ['beat', 1], ['jaw', 1], ['glow', 1], ['hurt', 1], ['open', 1], ['dying', 1], ['ready', 1]];
 const HARPOON = [['state', 1], ['pos', 3], ['dir', 3], ['from', 1], ['line_tension', 1], ['holds', 1]];
 const BOAT = [['state', 1], ['pos', 3], ['quat', 4], ['sail', 1], ['lantern', 1]];
 

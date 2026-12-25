@@ -21,7 +21,7 @@ The game is one file with nothing to install. Once it is open it needs no intern
 | Steer | `A` `D` | left stick |
 | More or less sail | `W` `S` | left stick |
 | Look and aim | drag | right stick |
-| Harpoon | click | `RT` |
+| Harpoon | `F` or click | `RT` |
 | Dive, and deeper | `C` | `B` |
 | Higher, and surface | `Space` | `A` |
 | Outside view, and back | `V` | `Y` |

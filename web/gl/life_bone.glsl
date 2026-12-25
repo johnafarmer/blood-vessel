@@ -17,7 +17,7 @@ void main() {
   vec3 mauve = mix(vec3(.50, .40, .66), vec3(.62, .60, .92), smoothstep(-.2, .8, n.y)), ivory = vec3(.94, .70, .56), wine = vec3(.150, .045, .085);
   vec3 bone = mix(wine, mix(mauve, ivory, .30 * ridge), mix(.45 + .55 * ridge, 1., .5 * (1. - uAge))); float power = .30; bool head = kind == 0. && vHow.w > .9;
   // The head is of the same stuff as the fins: lavender and pearl, darker under a clean line of brow, rose along the gums.
-  float brow = head && vHow.x < 0. ? exp(-pow((vPlace.y - .0225 + max(-vPlace.z - .22, 0.) * .075) * 330., 2.)) : 0.;
+  float brow = head && vHow.x < 0. ? exp(-sq((vPlace.y - .0225 + max(-vPlace.z - .22, 0.) * .075) * 330.)) : 0.;
   if (head) { vec3 lav = mix(vec3(.52, .43, .88), vec3(.80, .78, 1.), smoothstep(-.1, .9, n.y)); bone = mix(mix(lav, opal(nv * .8 + vPlace.z * 2.4), .35) * (.62 + .38 * ridge), vec3(.98, .62, .66), .40 * smoothstep(.012, -.004, abs(vPlace.y + .004) - .002)); power = .92; }
   if (kind == 1.) { bone = mix(vec3(.62, .42, .38), vec3(.98, .94, .96), smoothstep(.0, .5, t)); power = .52; }
   if (kind == 3.) { bone = mix(ivory, vec3(.80, .78, 1.), .35 + .4 * sin(t * 9. + vHow.w * 6.)); power = .22 + .30 * open; }

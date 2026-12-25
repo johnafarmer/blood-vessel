@@ -215,3 +215,28 @@ test "the morning teaches steering, looking, sailing and the view from outside, 
     teaches(mut room[0])
     assert room[0].time > 0.0
 }
+
+/// Goes down and comes up again, seen from outside. From one step to the next its way never changes by half a meter.
+priv fn glides(mut w: world.World) {
+    hands.key(mut w.hands, hands.SWAP, true)
+    go(mut w, 3.0)
+    hands.key(mut w.hands, hands.DOWN, true)
+    let was = w.eye.pos
+    let run = math.v(0.0, 0.0, 0.0)
+    for i in 0..1500 {
+        if i == 10 { hands.key(mut w.hands, hands.DOWN, false) }
+        if i == 700 { hands.key(mut w.hands, hands.UP, true) }
+        world.step(mut w, world.STEP)
+        let now = math.sub(w.eye.pos, was)
+        if i > 0 { assert math.away(now, run) < 0.5 }
+        run = now
+        was = w.eye.pos
+    }
+    assert w.fold.depth == 0.0
+}
+
+test "seen from outside she dives and surfaces without a leap of the eye" {
+    let room = begun(7)
+    glides(mut room[0])
+    assert room[0].time > 0.0
+}

@@ -32,6 +32,8 @@ pub struct Prey {
     pub open: f32 = 0.0
     /// 0 alive to 1 gone.
     pub dying: f32 = 0.0
+    /// 1 when a shot fired now would hit this one, the one that is aimed at.
+    pub ready: f32 = 0.0
 }
 
 @repr(C) @derive(Copy)

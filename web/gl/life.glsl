@@ -5,6 +5,9 @@
 #include <noise>
 const vec3 PERIWINKLE = vec3(.36, .42, .98), PEARL = vec3(.86, .86, 1.), LAVENDER = vec3(.60, .46, .92), WARM = vec3(1., .80, .66);
 
+/** A number times itself. pow leaves open what comes of a number below 0. */
+float sq(float x) { return x * x; }
+
 /** Pearl changes its color a little with the angle, and never leaves pink, cream and pale blue. */
 vec3 opal(float x) { return vec3(.84, .82, .95) + vec3(.16, .12, .10) * cos(6.2831853 * (x + vec3(0., .36, .66))); }
 

@@ -56,7 +56,7 @@ export function touch({ canvas, drag, fire, game, glass, hold, onSea, playing, s
     move(e);
     const f = fingers.get(e.pointerId);
     drop(e.pointerId);
-    if (f?.does === 'look' && f.path.click(e)) fire();
+    if (f?.does === 'look' && f.path.tap(e)) fire();
     if (small[f?.does] && glass.over(f.does, e.clientX, e.clientY)) small[f.does]();
   }
 

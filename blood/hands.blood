@@ -10,6 +10,8 @@ pub const UP: u64 = 5
 pub const SWAP: u64 = 6
 /// Down while a hand is on the view, so nothing else turns it.
 pub const LOOK: u64 = 7
+/// Not a key: the hands let go, and no shot that still waits is fired later.
+pub const FORGET: u64 = 8
 
 @repr(C) @derive(Copy)
 pub struct Hands {
@@ -60,6 +62,12 @@ pub fn lean(mut h: Hands, steer: f32, trim: f32) {
 }
 
 pub fn click(mut h: Hands) { h.clicks = std.num.min(h.clicks + 1, 2) }
+
+/// Drops the clicks no step has seen yet, and the one that waits for a gun.
+pub fn forget(mut w: world.World) {
+    w.hands.clicks = 0
+    harpoon.forget(mut w)
+}
 
 /// One key against the other, and what a thumb or a stick adds.
 fn pair(h: Hands, less: u64, more: u64, lean: f32) -> f32 { std.f32.clamp(math.yes(h.held[more]) - math.yes(h.held[less]) + lean, -1.0, 1.0) }

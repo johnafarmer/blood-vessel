@@ -13,7 +13,7 @@ float thread(float x, float thick) { float w = max(fwidth(x), 1e-4), f = abs(fra
 vec2 rays(float t, float v, float side) {
   float bend = v + .07 * sin(t * 3.4 + side) * t + (noise(vec2(t * 3., v * 2. + side)) - .5) * .09, x = bend * 3.6 + .16;
   float line = thread(x, mix(.017, .007, t)), fork = smoothstep(.34, .48, t), y = bend * 7.2 + .32 + (1. - fork) * .5; line += .7 * thread(y, .008) * fork;
-  return vec2(line * smoothstep(.05, .14, v) * smoothstep(.99, .90, v), exp(-pow((t - .36) * 26., 2.)) + exp(-pow((t - .62) * 34., 2.)) * step(.5, noise(vec2(floor(y), side))));
+  return vec2(line * smoothstep(.05, .14, v) * smoothstep(.99, .90, v), exp(-sq((t - .36) * 26.)) + exp(-sq((t - .62) * 34.)) * step(.5, noise(vec2(floor(y), side))));
 }
 
 void main() {
@@ -25,7 +25,7 @@ void main() {
   vec3 along = normalize(cross(n, vec3(0., 1., .2)) + 1e-4), m = isFin > .5 ? normalize(n + (along * grain + cross(n, along) * grain2) * .65) : n;
   float nv = clamp(dot(n, v), 0., 1.), rim = pow(1. - nv, 4.), soft = pow(1. - nv, 1.5);
   float from = length((vPlace - uPearl) * vec3(1., 1., .8)), edge = (1. - dying * 1.25) * .62, dead = step(.001, dying);
-  float lit = 1. - smoothstep(.0, .12, from - edge) * dead, front = exp(-pow((from - edge) * 42., 2.)) * dead * (1. - dying);
+  float lit = 1. - smoothstep(.0, .12, from - edge) * dead, front = exp(-sq((from - edge) * 42.)) * dead * (1. - dying);
 
   // What is behind, bent as by a lens that is thick in front and thin behind. The picture already has the blood in it.
   vec2 at = gl_FragCoord.xy * uScreen.zw; float here = metersAhead(gl_FragCoord.z);
@@ -50,7 +50,7 @@ void main() {
   } else {
     // The body: skin of mauve pearl drawn in long folds around the socket of the pearl, which stays clear.
     vec3 d = vPlace - uPearl; float socket = length(d * vec3(1., 1.25, .62)), skin = smoothstep(.034, .062, socket), turn = fbm(vec3(vPlace.xy * 22., vPlace.z * 9.));
-    float fold = pow(1. - abs(2. * fract(socket * 24. - vPlace.y * 9. + turn * 1.6) - 1.), 7.), lid = exp(-pow((socket - .050) * 75., 2.));
+    float fold = pow(1. - abs(2. * fract(socket * 24. - vPlace.y * 9. + turn * 1.6) - 1.), 7.), lid = exp(-sq((socket - .050) * 75.));
     c = mix(vec3(.36, .27, .56), vec3(.50, .46, .82), smoothstep(-.3, .7, n.y)) * (.030 + .16 * soft) * skin + vec3(.96, .76, .68) * fold * skin * (.05 + .12 * soft) * mix(.3, 1., near) + vec3(.94, .74, .66) * lid * .10;
     c += mix(vec3(.76, .72, 1.), WARM, .35) * rim * .62; cover = (.06 + .36 * soft) * skin + .015; bend = .22;
     if (kind == 2.) { c = vec3(.62, .34, .52) * (.10 + .5 * soft + 1.1 * uSwim.y * (.25 + .75 * open) * glow) + vec3(.80, .60, .66) * rim * .35; cover = .55; bend = .1; }
@@ -65,7 +65,7 @@ void main() {
   c *= 1. + 1.3 * (1. - near); c += sheen * (1. - near) * .10 * glow * isFin; c *= lit;
   c += vec3(.80, .86, 1.) * front * 1.5;
   // A hit sends one thin ripple of light out through the fins, brightest on the rays.
-  float ring = exp(-pow((from - .06 - (1. - hurt) * .72) * 46., 2.)) * smoothstep(.06, .16, from); c += min(hurt * 1.6, 1.) * step(.001, hurt) * mix(PERIWINKLE, vec3(.80, .86, 1.), .5) * ring * isFin * (.42 + .5 * smoothstep(.55, .9, noise(vec2(t * 5., chord * 34.) + side)));
+  float ring = exp(-sq((from - .06 - (1. - hurt) * .72) * 46.)) * smoothstep(.06, .16, from); c += min(hurt * 1.6, 1.) * step(.001, hurt) * mix(PERIWINKLE, vec3(.80, .86, 1.), .5) * ring * isFin * (.42 + .5 * smoothstep(.55, .9, noise(vec2(t * 5., chord * 34.) + side)));
   c += wetLight(vWorld, m, v, 220.) * (.003 + .22 * rim) * vec3(.85, .82, 1.);
 
   // In the air it is crystal against the light: the moon stands through it, and blood runs off it in strings.

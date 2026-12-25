@@ -13,6 +13,7 @@ export function leaps({ scene, kit, sparks, height }, over) {
     const it = new THREE.Mesh(ring, kit.shader({ ...over, depthWrite: false, side: THREE.DoubleSide, uniforms: u, vertexShader: '#include <life_crown_vert>', fragmentShader: '#include <life_crown>' }));
     it.frustumCulled = false; it.visible = false; it.renderOrder = 14; scene.add(kit.onClear(it)); return { it, u, until: -1 };
   });
+  const rings = [];
   let next = 0;
 
   /** `hard` is 0 to 1, `falls` when it comes down. */
@@ -33,6 +34,7 @@ export function leaps({ scene, kit, sparks, height }, over) {
     const air = u.uAir.value, go = u.uGo.value, veil = new THREE.Mesh(edge, kit.shader({ ...over, depthWrite: false, side: THREE.DoubleSide, uniforms: u, vertexShader: '#include <life_veil_vert>', fragmentShader: '#include <life_veil>' }));
     veil.frustumCulled = false; veil.renderOrder = 13;
     const g = { uUnder: { value: new THREE.Vector4() }, uTurned: { value: new THREE.Vector4(0, 1, 1, 0) }, uRing: { value: new THREE.Vector4(0, 0, -99, 0) } };
+    rings.push(g.uRing.value);
     const glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1, 40, 40), kit.shader({ transparent: true, depthTest: false, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: g, vertexShader: '#include <life_glimmer_vert>', fragmentShader: '#include <life_glimmer>' }));
     glow.frustumCulled = false; glow.visible = false; glow.renderOrder = 2; scene.add(kit.onClear(glow));
     let was = 0, tailWas = 0, owed = 0;
@@ -60,5 +62,9 @@ export function leaps({ scene, kit, sparks, height }, over) {
       },
     };
   }
-  return { follow, update(s) { for (const c of crowns) c.it.visible = s.time < c.until && s.eye_under <= 0; } };
+  return {
+    follow, update(s) { for (const c of crowns) c.it.visible = s.time < c.until && s.eye_under <= 0; },
+    /** Another voyage has its own clock, so no fall of the last one may be left: a ring that is still to come would be light without end. */
+    fresh() { for (const c of crowns) c.until = -1; for (const r of rings) r.z = -99; },
+  };
 }

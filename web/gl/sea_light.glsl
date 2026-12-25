@@ -46,7 +46,7 @@ vec3 seaFromBelow(vec3 world, vec3 d, vec3 n, float far, float thread) {
   float torn = smoothstep(.20, .95, shaftAt(world, 1.5) * .5 + thread * .8);
   vec3 c = uSeaLight * (vec3(.030, .0014, .0030) + vec3(.62, .040, .052) * window * (.40 + .6 * torn));
   c += (uLightColor + uSeaLight * .3) * vec3(1.6, .20, .17) * (pow(sun, 7.) * .55 + pow(sun, 60.) * 2.2) * (.35 + .65 * torn);
-  c += uSeaLight * vec3(.36, .014, .024) * pow(1. - abs(up), 3.) * .35;
+  c += uSeaLight * vec3(.36, .014, .024) * pow(max(1. - abs(up), 0.), 3.) * .35;
   return c;
 }
 #endif

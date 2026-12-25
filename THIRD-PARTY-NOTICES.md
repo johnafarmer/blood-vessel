@@ -10,6 +10,8 @@ Blood Vessel contains work by others. Each part is listed with where it is, who 
   Copyright (c) 2014 David Hoskins. MIT License.
 - **Smooth minimum**, in `web/gl/rock_shape.glsl` and the packed file. https://iquilezles.org/articles/smin/
   Copyright (c) Inigo Quilez. MIT License.
+- **Distance to a polygon**, in `web/gl/life_sign.glsl` and the packed file. https://iquilezles.org/articles/distfunctions2d/
+  Copyright (c) Inigo Quilez. MIT License.
 - **earcut 3.0.2**, part of three.js, in the packed file. https://github.com/mapbox/earcut
   Copyright (c) 2024, Mapbox. ISC License.
 - **FDLIBM**, arctangent and arcsine inside Blood's library, in `web/ocean.wasm` and the packed file. https://www.netlib.org/fdlibm/

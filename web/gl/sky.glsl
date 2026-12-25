@@ -97,7 +97,7 @@ vec3 sky(vec3 d, float eyes) {
   if (uSunDir.y > .02 && day > .1) {
     vec3 x = normalize(cross(uSunDir, vec3(0., 1., 0.))), y = cross(x, uSunDir); vec2 m = vec2(dot(d, x), dot(d, y)); float far = length(m), turn = atan(m.x, -m.y);
     float ray = textureLod(uCloud, vec2(turn * .19 + .33, .37 + uTime * .0005), 4.).a * .55 + textureLod(uCloud, vec2(turn * .55, .71 - uTime * .0009), 4.5).a * .45;
-    c += uSunSeen * (.10 + smoothstep(.47, .60, ray)) * .46 * exp(-pow(turn - .35, 2.) * 1.3) * smoothstep(.02, .10, far) * exp(-far * 3.1) * smoothstep(.2, .7, uOvercast) * step(0., toSun);
+    c += uSunSeen * (.10 + smoothstep(.47, .60, ray)) * .46 * exp(-(turn - .35) * (turn - .35) * 1.3) * smoothstep(.02, .10, far) * exp(-far * 3.1) * smoothstep(.2, .7, uOvercast) * step(0., toSun);
   }
   // At the end one last slash of cold light, high on the right.
   if (uLightLoss > 0. && eyes > 0.) { vec3 at = normalize(vec3(.62, .70, -.86)), along = normalize(vec3(.75, .62, .1)), over = cross(at, along); float m = dot(d, over), l = dot(d, along); vec2 g = vec2(l * .25, m * 1.4); float torn = texture2D(uGrain, g + vec2(uTime * .001, 0.)).b * .6 + texture2D(uGrain, g * 2.3 + .4).a * .5;

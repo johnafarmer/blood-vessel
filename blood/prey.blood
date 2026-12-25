@@ -49,8 +49,8 @@ pub struct Fish {
     pub hits: u32 = 0
     /// Where it stands in its own rhythm.
     phase: f32 = 0.0
-    /// A shot fired now would reach it, 0 to 1.
-    pub glint: f32 = 0.0
+    /// 0 to 1: a shot fired now would find it.
+    pub ready: f32 = 0.0
 }
 
 /// What a hunted one has in mind.
@@ -75,9 +75,14 @@ pub struct Mind {
     wary: bool = false
 }
 
+/// Where a hunted one goes in a second, and how fast it turns to starboard.
+@repr(C) @derive(Copy)
+struct Way { go: math.V = math.V {}, turning: f32 = 0.0 }
+
 @repr(C)
 pub struct Shoal {
     pub all: [Fish; 16] = [Fish {}; 16]
+    ways: [Way; 4] = [Way {}; 4]
     pub minds: [Mind; 4] = [Mind {}; 4]
     /// The big one's night.
     pub fight: fight.Fight = fight.Fight {}
@@ -219,6 +224,24 @@ pub fn strike(mut w: world.World, i: u64) {
 pub fn step(mut w: world.World, dt: f32) {
     if act.hunting(w) { w.prey.dry += dt }
     follow(mut w)
+    let was = w.prey.all
+    live(mut w, dt)
+    for i in 0..HUNTED {
+        let f = w.prey.all[i]
+        w.prey.ways[i] = Way { go: math.mul(math.sub(f.pos, was[i].pos), 1.0 / dt), turning: math.near(f.heading - was[i].heading) / dt }
+    }
+}
+
+/// Where a hunted one will be when it keeps on swimming and turning as it does.
+pub fn later(w: world.World, i: u64, t: f32) -> math.V {
+    let go = w.prey.ways[i].go
+    let turn = w.prey.ways[i].turning * t * 0.5
+    let sin = std.f32.sin(turn)
+    let cos = std.f32.cos(turn)
+    math.add(w.prey.all[i].pos, math.mul(math.v(go.x * cos - go.z * sin, go.y, go.x * sin + go.z * cos), t))
+}
+
+fn live(mut w: world.World, dt: f32) {
     for i in 0..ALL {
         if w.prey.all[i].kind == 0 { continue }
         if i < HUNTED && w.posed {
@@ -251,7 +274,6 @@ fn die(mut w: world.World, i: u64, dt: f32) {
     steer(mut f, f.heading, f.pos.y - 3.0, 0.8, 0.2, dt)
     f.open += (1.0 - f.open) * math.ease(0.25, dt)
     f.jaw += (0.25 - f.jaw) * math.ease(0.5, dt)
-    f.glint = 0.0
     let drawn = std.f32.smoothstep(0.45, 1.0, f.dying)
     f.pos = math.mix(f.pos, ship.at(w, math.v(0.0, 5.0, -2.0)), drawn * drawn * std.f32.min(dt * 9.0, 1.0))
     let done = f.dying >= 1.0
@@ -466,7 +488,7 @@ pub fn show(mut w: world.World) {
     for i in 0..ALL {
         let f = w.prey.all[i]
         let kind = f.kind.to_u64()
-        // Swimming off, or spent, it glows less. The pearl of one that a shot would reach glints.
+        // Swimming off, or spent, it glows less.
         let m = if i < HUNTED { w.prey.minds[i] } else { Mind {} }
         let left = if m.leaving { 1.0 - std.f32.smoothstep(110.0, 200.0, math.away(f.pos, w.ship.pos)) } else { 1.0 }
         let spent = if m.mood == TIRE { 0.75 } else { 1.0 }
@@ -479,8 +501,9 @@ pub fn show(mut w: world.World) {
             jaw: f.jaw
             glow: (0.7 + 0.3 * std.f32.sin(f.phase * 1.7)) * (1.0 - f.dying * 0.8) * left * spent
             hurt: f.hurt
-            open: std.f32.min(f.open + f.glint * (0.27 + 0.11 * std.f32.sin(w.time * 13.0)), 1.0)
+            open: f.open
             dying: f.dying
+            ready: f.ready
         }
     }
 }

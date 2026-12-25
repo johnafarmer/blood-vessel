@@ -174,7 +174,8 @@ pub fn step(mut w: world.World, dt: f32) {
     w.eye.free += (clear(w, w.eye.back) - w.eye.free) * math.ease(0.12, dt)
     w.eye.climbs += (steep(w) - w.eye.climbs) * math.ease(0.08, dt)
     w.eye.crest += (over(w) - w.eye.crest) * math.ease(0.3, dt)
-    w.eye.level += (w.ship.pos.y - w.eye.level) * math.ease(if w.act.beat >= act.RISE { 1.1 } else { 3.0 }, dt)
+    // Below there are no swells to leave out, so she comes up with nothing to catch up on.
+    w.eye.level = if w.fold.depth < 1.0 { w.eye.level + (w.ship.pos.y - w.eye.level) * math.ease(if w.act.beat >= act.RISE { 1.1 } else { 3.0 }, dt) } else { w.ship.pos.y }
     w.eye.turn = (w.eye.turn + 1) % 8
     if w.eye.turn == 0 { w.eye.high = hidden(w) }
     let lift = w.eye.high
@@ -248,7 +249,7 @@ fn place(w: world.World) -> math.V {
 /// The middle of the ship as the eye outside sees it. Her bobbing is hers alone.
 fn middle(w: world.World) -> math.V {
     let high = std.f32.lerp(9.0, 2.0, w.fold.shut)
-    math.v(w.ship.pos.x, high + (if !w.posed && w.fold.depth < 1.0 { std.f32.lerp(w.eye.level, w.ship.pos.y, 0.35) } else { w.ship.pos.y }), w.ship.pos.z)
+    math.v(w.ship.pos.x, high + (if w.posed { w.ship.pos.y } else { std.f32.lerp(w.eye.level, w.ship.pos.y, std.f32.lerp(0.35, 1.0, std.f32.smoothstep(0.0, 1.0, w.fold.depth))) }), w.ship.pos.z)
 }
 
 /// Which way the eye outside looks, flat.
