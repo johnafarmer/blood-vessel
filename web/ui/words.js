@@ -17,6 +17,9 @@ export const LINES = {
   11: { keys: [['Drag'], 'Look around'], touch: ['Drag to look around'], pad: ['{RS}', 'Look around'] },
 };
 
+/** What is read when the game cannot open: no WebGL2, or a part of the page that never came. */
+export const FAILED = 'The ocean could not open. Reload the page, or try another browser.';
+
 export const TITLE = 'Blood Vessel', PAUSED = 'Paused', SETTINGS = 'Settings', CONTROLS = 'Controls', BACK = 'Back', ON = 'On', OFF = 'Off';
 export const SAIL = 'Set sail', RESUME_VOYAGE = 'Resume voyage', RESUME = 'Resume', MAIN_MENU = 'Main menu';
 /** The settings by their names in settings.js. */

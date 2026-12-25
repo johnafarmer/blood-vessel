@@ -1,5 +1,6 @@
 // Folds everything into one file, dist/index.html, which needs nothing else: a double click opens it from a disk.
 // The page is in the order things are needed: style, the script with three and the shaders, Blood, then the sounds. web/packed.js finds them there.
+// The script is `async`, so it starts as soon as it is here itself, while the parts behind it still arrive.
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { deflateRawSync } from 'node:zlib';
@@ -39,7 +40,7 @@ export async function pack() {
   page = swap(page, /<meta charset="utf-8">\n/, `<meta charset="utf-8">\n<meta http-equiv="Content-Security-Policy" content="${policy}">\n`);
   page = swap(page, /<link rel="stylesheet" href="ui\/page\.css">/, `<style>${css}</style>`);
   page = swap(page, /<script type="importmap">.*<\/script>\n/, '');
-  page = swap(page, /<script type="module" src="main\.js"><\/script>\n/, `<script type="module">${js}</script>\n${parts.join('')}`);
+  page = swap(page, /<script type="module" async src="main\.js"><\/script>\n/, `<script type="module" async>${js}</script>\n${parts.join('')}`);
   const heard = parts.slice(1, -1).reduce((n, p) => n + p.length, 0);
   return { page, policy, sizes: { css: css.length, js: js.length, blood: blood.length, sound: heard, all: Buffer.byteLength(page) } };
 }

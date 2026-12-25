@@ -14,7 +14,7 @@ import { PARTS } from './parts.js';
 /** Meters around the ship that her shadow reaches. */
 const SHADOW = 42, FAR = 14000;
 
-export async function open(canvas, sim, programs, { steady = false, report }) {
+export async function open(canvas, sim, programs, { steady = false, report, turn, did }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
   renderer.autoClear = false;
   renderer.info.autoReset = false;
@@ -47,13 +47,14 @@ export async function open(canvas, sim, programs, { steady = false, report }) {
   /** Moves and turns with the ship. Its bow is -Z, starboard +X, and its origin the waterline amidships. */
   const ship = new THREE.Group(); scene.add(ship);
 
-  const ctx = { scene, camera, renderer, kit, uniforms: shared, sea: { places, slopes, side: SIDE, size: SIZE }, skymap, picture, sun, ship, state, height: sim.height, report, together };
+  const ctx = { scene, camera, renderer, kit, uniforms: shared, sea: { places, slopes, side: SIDE, size: SIZE }, skymap, picture, sun, ship, state, height: sim.height, report, turn, did, together };
+  did?.('card');
   const parts = await together(ctx, PARTS);
 
   const unclip = { value: new THREE.Matrix4() }, below = kit.screen('#include <sea_below>', { uniforms: { uUnclip: unclip } });
   const plain = kit.screen('uniform sampler2D uFrom; varying vec2 vAt; void main() { vec3 c = texture2D(uFrom, vAt).rgb; gl_FragColor = vec4(pow(c / (c + .6), vec3(1. / 2.2)), 1.); }', { uniforms: { uFrom: { value: picture.texture } } });
 
-  let width = 1, height = 1, dpr = 1, scale = 1, lost = false;
+  let width = 1, height = 1, dpr = 1, scale = 1, lost = false, moved = false;
   const judge = pace();
   function fit() {
     const across = Math.max(1, Math.round(width * dpr * scale)), down = Math.max(1, Math.round(height * dpr * scale));
@@ -91,7 +92,7 @@ export async function open(canvas, sim, programs, { steady = false, report }) {
     renderer.info.reset();
     places.needsUpdate = slopes.needsUpdate = true;
     tell();
-    parts.update(state, seconds);
+    if (moved) moved = false; else parts.update(state, seconds);
     // The light stands off the ship, so her shadow falls from wherever she is.
     sun.target.position.copy(ship.position); sun.position.copy(ship.position).addScaledVector(shared.uLightDir.value, 110);
     sun.color.copy(shared.uLightColor.value); sun.intensity = Math.PI;
@@ -114,6 +115,18 @@ export async function open(canvas, sim, programs, { steady = false, report }) {
     if (finish) finish.draw(picture.texture); else kit.pass(plain, null);
   }
 
+  /** Makes the programs of the picture that comes first, all at once and beside the page. Drawn without this they are made one after another, and the page stands still.
+   * The parts are told about the picture here, and not once more when it is drawn. */
+  function ready() {
+    const was = renderer.getRenderTarget(), seen = new THREE.Group();
+    tell(); parts.update(state, 0); moved = true;
+    scene.traverseVisible((it) => { if (it.material) seen.children.push(it); });
+    camera.layers.enableAll(); renderer.setRenderTarget(picture);
+    const made = renderer.compileAsync(seen, camera, scene);
+    renderer.setRenderTarget(was);
+    return made;
+  }
+
   /** Makes every program ahead of time and beside the game, also of what is not seen yet, so nothing halts the picture when it first appears. */
   function warm() {
     const was = renderer.getRenderTarget();
@@ -123,7 +136,7 @@ export async function open(canvas, sim, programs, { steady = false, report }) {
   }
 
   return {
-    draw, warm, ctx, renderer,
+    draw, ready, warm, ctx, renderer,
     resize(w, h, ratio) { width = Math.max(1, w); height = Math.max(1, h); dpr = Math.min(ratio || 1, 3); fit(); },
     /** Another scene stands in the view block: whatever a part kept of the last one is let go. */
     fresh() { parts.fresh(state); },

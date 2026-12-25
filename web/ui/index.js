@@ -1,4 +1,5 @@
 // What lies over the picture: the menus, one short line, the last black, the dark between two scenes, and the sound.
+import { gauge } from './gauge.js';
 import { spell } from './make.js';
 import { menus } from './menu.js';
 import { sounds } from './sound.js';
@@ -36,7 +37,7 @@ export function open({ state, sound, settings, game }) {
       root.dataset.mode = game.mode; said = -1; tell(); player.fresh();
       menu.show(game.mode === 'title' ? 'title' : game.mode === 'paused' ? 'pause' : null);
     },
-    sink: () => veil(1, SINKS), lift: () => veil(0, LIFTS),
+    sink: () => veil(1, SINKS), lift() { gauge.leave(LIFTS[calm()]); return veil(0, LIFTS); },
   };
   const menu = menus({ settings, game, ui });
   root.dataset.hand = hand; root.dataset.calm = calm(); settings.on((name) => { if (name === 'calm') root.dataset.calm = calm(); });

@@ -163,11 +163,16 @@ export function kit(programs, renderer) {
   };
 }
 
-/** Builds several parts and drives them together. `parts` is `{ name: () => import(...) }`. One that is missing or throws is reported and left out, and the others go on. */
+/** Builds several parts and drives them together. `parts` is `{ name: () => import(...) }`. One that is missing or throws is reported and left out, and the others go on.
+ * `ctx.turn` is waited for before each, and `ctx.did` hears its name after, so a page can show how far it has come. */
 export async function together(ctx, parts, where = '') {
   const alive = [];
   await Promise.all(Object.entries(parts).map(async ([name, load], order) => {
-    try { const it = await (await load()).create(ctx); alive.push({ name: where + name, order, it }); } catch (error) { ctx.report(where + name, error); }
+    try {
+      const part = await load(); await ctx.turn?.();
+      const making = part.create(ctx); ctx.did?.(where + name);
+      alive.push({ name: where + name, order, it: await making });
+    } catch (error) { ctx.report(where + name, error); }
   }));
   alive.sort((a, b) => a.order - b.order);
   const run = (what) => (...a) => { for (let i = 0; i < alive.length; i++) if (alive[i].it[what]) try { alive[i].it[what](...a); } catch (error) { ctx.report(alive[i].name, error); alive.splice(i--, 1); } };

@@ -16,7 +16,17 @@
 <p id="line" aria-live="polite"></p>
 <div id="menu" hidden></div>
 <div id="dark"></div>
+<div id="loading"><div class="gauge">
+<svg class="gem" viewBox="0 0 360 70" fill="none" aria-hidden="true"><defs><linearGradient id="loading-gold" x1="0" x2="1"><stop stop-color="#b18654" stop-opacity="0"/><stop offset=".29" stop-color="#b18654"/><stop offset=".5" stop-color="#ffe3a3"/><stop offset=".71" stop-color="#b18654"/><stop offset="1" stop-color="#b18654" stop-opacity="0"/></linearGradient><radialGradient id="loading-ruby" cx=".62" cy=".9" r=".92"><stop stop-color="#ff8156"/><stop offset=".35" stop-color="#cc1b21"/><stop offset=".8" stop-color="#510817"/><stop offset="1" stop-color="#270813"/></radialGradient></defs>
+  <path d="M4 35H160M200 35H356M60 39H132M228 39H300" stroke="url(#loading-gold)" stroke-width="1.2"/>
+  <path d="M118 35L141 32 148 35 141 38ZM242 35L219 32 212 35 219 38Z" fill="#c29668"/>
+  <g stroke="#c19866" stroke-width="1"><path d="M151 35Q172 31 175 19L180 3 185 19Q188 31 209 35Q188 38 185 50L180 65 175 50Q172 38 151 35Z" fill="#170c10"/><path d="M162 26A21 21 0 0 1 173 15M187 15A21 21 0 0 1 198 26M162 44A21 21 0 0 0 173 55M187 55A21 21 0 0 0 198 44"/><path d="M180 21C178 29 171 33 171 39A9 9 0 0 0 189 39C189 33 182 29 180 21Z" fill="url(#loading-ruby)" stroke="#ffb365" stroke-width="1.5"/><path d="M179 29 Q173 36 174 39" stroke="#ffe0bf" stroke-linecap="round" stroke-width="1.7"/></g></svg>
+<div class="track" role="progressbar" aria-label="Loading Blood Vessel" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+<svg class="ends" viewBox="0 0 308 24" preserveAspectRatio="none" fill="none" aria-hidden="true"><g fill="#c59b63"><path d="M0 12L9 8L17 12L9 16ZM308 12L299 8L291 12L299 16Z"/><path d="M21 5l-4 7 4 7-7-7ZM287 5l4 7-4 7 7-7Z"/></g><path stroke="#b18654" opacity=".8" d="M87 3v2m67-4v4m67-2v2M87 19v2m67-2v4m67-4v2"/></svg>
+<div class="tube"><div class="liquid"><div class="shine"></div></div></div>
+</div>
+</div></div>
 <noscript><p class="plain">This ocean needs JavaScript.</p></noscript>
-<script type="module" src="main.js"></script>
+<script type="module" async src="main.js"></script>
 </body>
 </html>

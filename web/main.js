@@ -4,6 +4,7 @@ import { programs, sound, wasm } from './files.js';
 import { open as openHands } from './hands/index.js';
 import { settings } from './settings.js';
 import { open as openSim } from './sim.js';
+import { gauge } from './ui/gauge.js';
 import { open as openUi } from './ui/index.js';
 import { take } from './ui/make.js';
 import { open as openStage } from './view/stage.js';
@@ -14,9 +15,16 @@ const CLOSING = 9, GONE = .93;
 const FINGER = 2, FINE = 3;
 
 const canvas = document.querySelector('#ocean'), coarse = matchMedia('(pointer: coarse)');
-const [bytes, text] = await Promise.all([wasm(), programs()]);
-const sim = await openSim(bytes, { title: true }), { state } = sim;
-const stage = await openStage(canvas, sim, text, { report: (name, error) => console.error(`${name} is left out:`, error) });
+gauge.did('script'); gauge.turn();
+const [bytes, text] = await Promise.all([wasm(), programs()]); gauge.did('files');
+const sim = await openSim(bytes, { title: true }), { state } = sim; gauge.did('blood'); await gauge.turn();
+const stage = await openStage(canvas, sim, text, { report: (name, error) => console.error(`${name} is left out:`, error), turn: gauge.turn, did: gauge.did });
+
+// What the first picture needs is made ready before it is drawn. From here to the lift nothing is waited for.
+settings.on((name, value) => { if (name === 'calm') sim.calm(value); });
+sim.calm(settings.get('calm'));
+stage.fresh(); size(); sim.frame(0);
+await stage.ready(); gauge.did('programs'); await gauge.turn();
 
 /** The voyage that waits while the title is seen: Blood's whole world as it was. */
 let voyage = null;
@@ -77,13 +85,12 @@ function go() {
 
 /** Draws what is there once more, without a moment going by. */
 function sight() { sim.frame(0); stage.draw(0); }
+function size() { stage.resize(innerWidth, innerHeight, Math.min(devicePixelRatio || 1, coarse.matches ? FINGER : FINE)); }
 function fit() {
-  stage.resize(innerWidth, innerHeight, Math.min(devicePixelRatio || 1, coarse.matches ? FINGER : FINE));
+  size();
   if (!frame || game.mode === 'paused') sight();
 }
 
-settings.on((name, value) => { if (name === 'calm') sim.calm(value); });
-sim.calm(settings.get('calm'));
 addEventListener('blur', () => hands.letGo());
 document.addEventListener('visibilitychange', go);
 addEventListener('pageshow', go);
@@ -92,6 +99,5 @@ addEventListener('resize', fit);
 canvas.addEventListener('webglcontextrestored', () => setTimeout(() => { if (game.mode === 'paused') sight(); }));
 
 // The first picture comes first, and everything that will be seen later is made ready behind it.
-stage.fresh(); fit(); stage.settle();
-ui.show(); game.busy = false; go(); ui.lift();
-setTimeout(stage.warm, 250);
+fit(); stage.settle(); gauge.did('picture');
+ui.show(); game.busy = false; go(); ui.lift().then(stage.warm);

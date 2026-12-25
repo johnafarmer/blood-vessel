@@ -37,10 +37,10 @@ function audit() {
     ...cookie, get() { window.audit.storage.push('read cookie'); return cookie.get.call(this); },
     set(value) { window.audit.storage.push('write cookie'); cookie.set.call(this, value); },
   });
-  // The game's first request is made only after its initial synchronous draw.
+  // The gauge asks for frames while the game opens. The game's own first request comes once its first picture is drawn and the title is put up.
   const schedule = window.requestAnimationFrame;
   window.requestAnimationFrame = (callback) => {
-    window.audit.firstPicture ??= performance.now();
+    if (document.documentElement.dataset.mode) window.audit.firstPicture ??= performance.now();
     return schedule.call(window, callback);
   };
 }
@@ -56,7 +56,8 @@ async function visit(t, { sandbox = false, sail = true, ...options } = {}) {
   const home = `http://127.0.0.1:${host.address().port}`;
   await page.goto(sandbox ? home : file);
   const frame = sandbox ? page.frames().find((f) => f.url() === `${home}/game`) : page;
-  await frame.waitForFunction(() => window.audit.firstPicture !== null && window.seen &&
+  // The gauge has left too, so what a test sees is the game.
+  await frame.waitForFunction(() => window.audit.firstPicture !== null && !document.querySelector('#loading') && window.seen &&
     new Float32Array(window.seen.memory.buffer, window.seen.at, 1)[0] > .5, null, { timeout: 60_000 });
   if (sail) await setSail(frame);
   return { page, frame, wrong, asked, home };

@@ -1,0 +1,28 @@
+/* The gauge that stands while the game opens: the ruby compass over a thin glass tube that fills with blood. It is the first thing the page paints. The page is busy
+   most of that time, so what moves here moves by `transform` alone, which the browser does without the page. `--full` is how full the tube is, 0 to 1, from ui/gauge.js. */
+#loading { --full: 0; --head: 8px; position: fixed; inset: 0; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; pointer-events: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: radial-gradient(ellipse at 50% 42%, #150b15, #110914 22%, #09060e 62%, #050205); transition: opacity .56s ease-in-out; }
+#loading .gauge { position: relative; width: min(71vw, 304px); margin-top: -1%; }
+/* The glow has no edge: it goes out as slowly as it comes. */
+#loading .gauge::before { content: ''; position: absolute; left: 50%; top: 95%; width: 960px; height: 420px; transform: translate(-50%, -50%);
+  background: radial-gradient(closest-side, #3207108c, #32071078 18%, #32071050 38%, #32071028 58%, #3207100e 78%, #32071000); }
+#loading .gem { position: relative; display: block; width: 106%; margin: 0 -3% 15px; overflow: visible; }
+#loading .gem g { filter: drop-shadow(0 1px 5px #ca131958); }
+#loading .track { position: relative; height: 8px; margin: 0 6%; border-radius: 8px; background: linear-gradient(#09030b, #29131c 78%, #140c10);
+  box-shadow: 0 0 0 1px #10050a, 0 0 0 2px #94714e, 0 0 0 3px #241115, 0 4px 12px #020104ae; }
+#loading .ends { position: absolute; inset: -8px -20px; width: calc(100% + 40px); height: 24px; overflow: visible; }
+#loading .tube { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; }
+/* The light along the top of the glass. */
+#loading .tube::after { content: ''; position: absolute; inset: 1px 3px auto; height: 1px; background: linear-gradient(90deg, transparent, #ffd6ad77 7%, #ffd1b64d 55%, #ffdabb15 92%, transparent); }
+/* As wide as the tube, and pushed in from the left, so its head stays round. Empty, only the head shows. */
+#loading .liquid { position: absolute; inset: 0; overflow: hidden; border-radius: 8px; background: linear-gradient(#900920, #e2283b 18%, #ab081e 48%, #650314 75%, #c41c2b); box-shadow: 1px 1px 8px #ae071d;
+  transform: translateX(calc((var(--full) - 1) * (100% - var(--head)))); transition: transform .9s cubic-bezier(.22, .7, .3, 1); will-change: transform; }
+#loading .liquid::before { content: ''; position: absolute; right: 0; top: 0; width: 9px; height: 8px; border-radius: 50%; background: radial-gradient(ellipse at 68% 32%, #fff5cd, #ff7457 15%, #f43136 43%, #8d101e 75%, transparent); box-shadow: -4px 0 5px #ff4437; }
+/* The light that travels along the blood, over the filled part and no further. */
+#loading .shine { position: absolute; inset: 0; transform: scaleX(calc(.03 + .97 * var(--full))); transform-origin: right; transition: inherit; }
+#loading .shine::after { content: ''; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 25%, #ff7b5c55 47%, #ffe8c178 50%, #ff4e3b55 54%, transparent 75%); animation: shine 2.6s ease-in-out infinite; will-change: transform; }
+@keyframes shine { 0% { transform: translateX(-84%); } 86%, 100% { transform: translateX(84%); } }
+@media (prefers-reduced-motion: reduce) { #loading .liquid { transition: none; } #loading .shine::after { animation: none; } }
+/* Without scripts nothing would ever fill it, and the plain line speaks. */
+@media (scripting: none) { #loading { display: none; } }
